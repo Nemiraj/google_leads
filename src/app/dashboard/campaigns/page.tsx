@@ -43,8 +43,6 @@ const CAMPAIGN_TYPES = [
   'MULTI_CHANNEL',
 ];
 
-const CAMPAIGN_STATUSES = ['ALL', 'ENABLED', 'PAUSED', 'REMOVED'] as const;
-
 type SortColumn =
   | 'spend'
   | 'conversions'
@@ -107,7 +105,6 @@ export default function CampaignsPage() {
 
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState('ALL');
   const [typeFilter, setTypeFilter] = useState('ALL');
   const [sortBy, setSortBy] = useState<SortColumn>('spend');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
@@ -143,7 +140,7 @@ export default function CampaignsPage() {
       try {
         const qs = buildFilterQueryString({
           search: debouncedSearch || undefined,
-          status: statusFilter,
+          status: 'ENABLED',
           type: typeFilter,
           sortBy,
           sortOrder,
@@ -182,7 +179,6 @@ export default function CampaignsPage() {
   }, [
     buildFilterQueryString,
     debouncedSearch,
-    statusFilter,
     typeFilter,
     sortBy,
     sortOrder,
@@ -203,7 +199,7 @@ export default function CampaignsPage() {
   function handleExportCsv() {
     const qs = buildFilterQueryString({
       search: debouncedSearch || undefined,
-      status: statusFilter,
+      status: 'ENABLED',
       type: typeFilter,
       sortBy,
       sortOrder,
@@ -281,7 +277,7 @@ export default function CampaignsPage() {
               <span className="font-semibold text-slate-700 tabular-nums">
                 {totalCount}
               </span>{' '}
-              synchronized campaigns. Click any row to inspect daily trends.
+              active running campaigns. Click any row to inspect daily trends.
             </p>
           </div>
         </div>
@@ -300,7 +296,7 @@ export default function CampaignsPage() {
       <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
         <div className="rounded-2xl border border-slate-200/80 bg-white px-4 py-3.5 shadow-card">
           <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-            Matched Campaigns
+            Running Campaigns
           </div>
           <div className="mt-1 flex items-baseline justify-between gap-2">
             <span className="text-xl font-extrabold text-slate-900 tabular-nums">
@@ -308,7 +304,7 @@ export default function CampaignsPage() {
             </span>
             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-              {pageStats.enabledCount} active on page
+              Active &amp; Live
             </span>
           </div>
         </div>
@@ -381,34 +377,10 @@ export default function CampaignsPage() {
             )}
           </div>
 
-          {/* Segmented Status Pills */}
-          <div className="inline-flex items-center rounded-xl border border-slate-200/80 bg-slate-100/80 p-1">
-            {CAMPAIGN_STATUSES.map((st) => {
-              const active = statusFilter === st;
-              return (
-                <button
-                  key={st}
-                  type="button"
-                  onClick={() => {
-                    setStatusFilter(st);
-                    setPage(1);
-                  }}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
-                    active
-                      ? 'bg-white text-slate-900 shadow-sm'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  {st === 'ENABLED' && (
-                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                  )}
-                  {st === 'PAUSED' && (
-                    <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
-                  )}
-                  {st === 'ALL' ? 'All' : st.charAt(0) + st.slice(1).toLowerCase()}
-                </button>
-              );
-            })}
+          {/* Running Campaigns Indicator Pill */}
+          <div className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200/80 bg-emerald-50/80 px-3 py-1.5 text-[11px] font-semibold text-emerald-800">
+            <span className="h-2 w-2 rounded-full bg-emerald-500" />
+            Running Campaigns Only
           </div>
 
           {/* Channel Type Dropdown */}

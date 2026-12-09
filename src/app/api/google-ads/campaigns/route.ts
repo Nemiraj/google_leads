@@ -37,7 +37,6 @@ export async function GET(request: NextRequest) {
     const dealerId = parseOptionalPositiveInt(sp.get('dealerId'), 'dealerId');
     const accountId = parseOptionalPositiveInt(sp.get('accountId'), 'accountId');
     const search = (sp.get('search') || '').trim();
-    const statusFilter = (sp.get('status') || '').trim().toUpperCase();
     const typeFilter = (sp.get('type') || '').trim().toUpperCase();
     const format = (sp.get('format') || 'json').toLowerCase();
 
@@ -74,17 +73,13 @@ export async function GET(request: NextRequest) {
     const whereClauses: string[] = [
       dealerScope.sql,
       'ga.is_manager_account = 0',
+      "c.campaign_status = 'ENABLED'",
     ];
     const whereParams: unknown[] = [...dealerScope.params];
 
     if (accountId !== undefined) {
       whereClauses.push('ga.id = ?');
       whereParams.push(accountId);
-    }
-
-    if (statusFilter && statusFilter !== 'ALL') {
-      whereClauses.push('c.campaign_status = ?');
-      whereParams.push(statusFilter);
     }
 
     if (typeFilter && typeFilter !== 'ALL') {

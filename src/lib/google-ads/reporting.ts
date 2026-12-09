@@ -517,6 +517,7 @@ export async function getGoogleAdsSpendingReport(
        AND dr.report_date BETWEEN ? AND ?
      WHERE ${dealerScope.sql}
        AND ga.is_manager_account = 0
+       AND c.campaign_status = 'ENABLED'
        ${filters.accountId !== undefined ? 'AND ga.id = ?' : ''}
      GROUP BY ga.id, ga.currency_code, c.campaign_id, c.campaign_name, c.campaign_type, c.campaign_status
      HAVING spend > 0
@@ -919,6 +920,7 @@ export async function getCombinedPlatformReport(options: {
          AND dr.report_date BETWEEN ? AND ?
        WHERE ${gScope.sql}
          AND ga.is_manager_account = 0
+         AND c.campaign_status = 'ENABLED'
          ${options.accountId ? 'AND ga.id = ?' : ''}
        GROUP BY d.dealer_name, ga.id, ga.account_name, ga.currency_code, ga.dealer_id, c.campaign_id, c.campaign_name, c.campaign_type, c.campaign_status
        ORDER BY spend DESC
