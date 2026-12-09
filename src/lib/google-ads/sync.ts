@@ -659,7 +659,7 @@ export async function syncGoogleAdsAccount(
         if (
           leadErr instanceof GoogleAdsApiError &&
           (leadErr.category === 'MISSING_PERMISSIONS' ||
-            leadErr.category === 'UNAUTHORIZED_GOOGLE_ADS_ACCOUNT')
+            leadErr.category === 'UNAUTHORIZED_ADS_ACCOUNT')
         ) {
           // Read-only service account role intentionally skips lead_form_submission_data and syncs call_view cleanly
           if (syncType !== 'lead_forms' && !hasConfiguredServiceAccount()) {

@@ -3,21 +3,13 @@ node_modules/
 .pnp
 .pnp.js
 
-# Next.js
+# Next.js build output
 .next/
 out/
 build/
 
-# Environment variables & Google Cloud Service Account keys (NEVER commit secrets)
-.env
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
-.env*.local
-!.env.example
-service-account*.json
-*-service-account*.json
+# Ignore temporary vercel helper copy only (.env.local & service-account.json are allowed per user preference)
+.env.vercel.local
 
 # Logs & OS
 npm-debug.log*

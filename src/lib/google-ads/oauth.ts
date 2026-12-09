@@ -327,7 +327,7 @@ function loadServiceAccountCredentials(): ServiceAccountKeyJson | null {
   if (envEmail && envKey) {
     return {
       client_email: envEmail,
-      private_key: envKey.replace(/^["']|["']$/g, ''),
+      private_key: envKey.replace(/^["']|["']$/g, '').replace(/\\n/g, '\n'),
     };
   }
 
