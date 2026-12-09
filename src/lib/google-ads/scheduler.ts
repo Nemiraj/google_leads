@@ -53,6 +53,15 @@ function getSchedulerState(): SchedulerRuntimeState {
  * and triggers a non-blocking background incremental sync immediately.
  */
 export function triggerStaleAccountsSyncInBackground(): void {
+  // Skip unawaited background timers during `next build` or inside Vercel serverless Lambdas
+  // (Vercel freezes CPU after HTTP response; Vercel Cron + awaited `/api/google-ads/sync` handle syncs cleanly).
+  if (
+    process.env.NEXT_PHASE === 'phase-production-build' ||
+    Boolean(process.env.VERCEL)
+  ) {
+    return;
+  }
+
   const state = getSchedulerState();
   const now = Date.now();
   // Throttle stale checks to at most once every 2 minutes
@@ -106,7 +115,11 @@ export function triggerStaleAccountsSyncInBackground(): void {
  * - Immediate background catch-up whenever any OAuth-connected account is stale
  */
 export function startServerSideGoogleAdsScheduler(): void {
-  if (process.env.ENABLE_INTERNAL_SCHEDULER === 'false') {
+  if (
+    process.env.ENABLE_INTERNAL_SCHEDULER === 'false' ||
+    process.env.NEXT_PHASE === 'phase-production-build' ||
+    Boolean(process.env.VERCEL)
+  ) {
     return;
   }
 
@@ -185,9 +198,11 @@ export function startServerSideGoogleAdsScheduler(): void {
 
 export function getServerSchedulerStatus() {
   const state = getSchedulerState();
+  const isVercel = Boolean(process.env.VERCEL);
   return {
-    enabled: process.env.ENABLE_INTERNAL_SCHEDULER !== 'false',
-    started: state.started,
+    enabled: isVercel ? true : process.env.ENABLE_INTERNAL_SCHEDULER !== 'false',
+    mode: isVercel ? 'vercel_cron' : 'node_interval',
+    started: isVercel ? true : state.started,
     startedAt: state.startedAt,
     campaignSyncIntervalMinutes: state.campaignSyncIntervalMinutes,
     leadSyncIntervalMinutes: state.leadSyncIntervalMinutes,

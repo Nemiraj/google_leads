@@ -17,6 +17,8 @@ import {
 } from '@/lib/security/validation';
 import type { SyncType } from '@/types/ads';
 
+export const maxDuration = 60;
+
 const ALLOWED_SYNC_TYPES: SyncType[] = [
   'full',
   'incremental',
@@ -25,6 +27,30 @@ const ALLOWED_SYNC_TYPES: SyncType[] = [
   'daily_reports',
   'lead_forms',
 ];
+
+/**
+ * GET /api/google-ads/sync
+ * Triggered automatically by Vercel Cron (`vercel.json`) using `Authorization: Bearer <CRON_SECRET>`.
+ */
+export async function GET(request: NextRequest) {
+  try {
+    const authContext = await requireCronOrAdmin(request);
+    const batch = await syncAllConnectedAccounts({
+      syncType: 'incremental',
+    });
+
+    return NextResponse.json({
+      success: true,
+      triggeredBy: authContext.actor,
+      accountsSynced: batch.results.length,
+      accountsFailed: batch.failures.length,
+      results: batch.results,
+      failures: batch.failures,
+    });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}
 
 /**
  * POST /api/google-ads/sync

@@ -10,7 +10,7 @@ const BOOTSTRAP_VERSION = 5;
 
 declare global {
   // eslint-disable-next-line no-var
-  var __adsDbBootstrapVersion: number | undefined;
+  var __adsDbBootstrapKey: string | undefined;
   // eslint-disable-next-line no-var
   var __adsDbBootstrapInFlight: Promise<void> | undefined;
 }
@@ -36,7 +36,11 @@ function buildSlugEmail(accountName: string, customerId: string): string {
 export async function ensureDatabaseBootstrapped(): Promise<void> {
   ensureServerEnvLoaded();
 
-  if (globalThis.__adsDbBootstrapVersion !== BOOTSTRAP_VERSION) {
+  const targetHost = process.env.MYSQL_HOST || '127.0.0.1';
+  const targetDb = process.env.MYSQL_DATABASE || 'dealership_ads_analytics';
+  const expectedKey = `${BOOTSTRAP_VERSION}|${targetHost}|${targetDb}`;
+
+  if (globalThis.__adsDbBootstrapKey !== expectedKey) {
     if (!globalThis.__adsDbBootstrapInFlight) {
       globalThis.__adsDbBootstrapInFlight = (async () => {
         const host = process.env.MYSQL_HOST || '127.0.0.1';
@@ -46,36 +50,61 @@ export async function ensureDatabaseBootstrapped(): Promise<void> {
         const database =
           process.env.MYSQL_DATABASE || 'dealership_ads_analytics';
         const useSsl = process.env.MYSQL_SSL === 'true';
+        const sslConfig = useSsl
+          ? {
+              minVersion: 'TLSv1.2' as const,
+              rejectUnauthorized:
+                process.env.MYSQL_SSL_REJECT_UNAUTHORIZED === 'true',
+            }
+          : undefined;
 
-        if (!/^[a-zA-Z0-9_]+$/.test(database)) {
+        if (!/^[a-zA-Z0-9_-]+$/.test(database)) {
           throw new Error(`Invalid MYSQL_DATABASE name: ${database}`);
         }
 
-        const rootConn = await mysql.createConnection({
-          host,
-          port,
-          user,
-          password,
-          ssl: useSsl ? { rejectUnauthorized: true } : undefined,
-        });
-
+        let dbConn: mysql.Connection;
         try {
-          await rootConn.query(
-            `CREATE DATABASE IF NOT EXISTS \`${database}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`
-          );
-        } finally {
-          await rootConn.end();
-        }
+          // Connect directly to the target database first (works on cloud MySQL where DB is pre-created)
+          dbConn = await mysql.createConnection({
+            host,
+            port,
+            user,
+            password,
+            database,
+            multipleStatements: true,
+            ssl: sslConfig,
+          });
+        } catch (connErr: unknown) {
+          const errCode = (connErr as { code?: string })?.code;
+          if (errCode !== 'ER_BAD_DB_ERROR') {
+            throw connErr;
+          }
+          // Local/self-hosted MySQL where database does not exist yet: create it first
+          const rootConn = await mysql.createConnection({
+            host,
+            port,
+            user,
+            password,
+            ssl: sslConfig,
+          });
+          try {
+            await rootConn.query(
+              `CREATE DATABASE IF NOT EXISTS \`${database}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`
+            );
+          } finally {
+            await rootConn.end();
+          }
 
-        const dbConn = await mysql.createConnection({
-          host,
-          port,
-          user,
-          password,
-          database,
-          multipleStatements: true,
-          ssl: useSsl ? { rejectUnauthorized: true } : undefined,
-        });
+          dbConn = await mysql.createConnection({
+            host,
+            port,
+            user,
+            password,
+            database,
+            multipleStatements: true,
+            ssl: sslConfig,
+          });
+        }
 
         try {
           const schemaFile = path.join(
@@ -259,7 +288,7 @@ export async function ensureDatabaseBootstrapped(): Promise<void> {
             );
           }
 
-          globalThis.__adsDbBootstrapVersion = BOOTSTRAP_VERSION;
+          globalThis.__adsDbBootstrapKey = expectedKey;
         } finally {
           await dbConn.end();
         }

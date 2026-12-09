@@ -40,8 +40,13 @@ export function getGoogleOAuthConfig() {
   ensureServerEnvLoaded();
   const clientId = (process.env.GOOGLE_CLIENT_ID || '').trim();
   const clientSecret = (process.env.GOOGLE_CLIENT_SECRET || '').trim();
+  const vercelHost =
+    process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL || '';
+  const defaultAppUrl = vercelHost
+    ? `https://${vercelHost}`
+    : 'http://localhost:3000';
   const appUrl = (
-    process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'
+    process.env.NEXT_PUBLIC_APP_URL || defaultAppUrl
   ).replace(/\/+$/, '');
   const redirectUri = (
     process.env.GOOGLE_REDIRECT_URI || `${appUrl}/api/google-ads/callback`
@@ -294,16 +299,39 @@ interface ServiceAccountKeyJson {
 
 function loadServiceAccountCredentials(): ServiceAccountKeyJson | null {
   ensureServerEnvLoaded();
+
+  // 1. Inline JSON or Base64-encoded JSON (ideal for Vercel Environment Variables)
   const inlineJson = (process.env.GOOGLE_SERVICE_ACCOUNT_JSON || '').trim();
   if (inlineJson) {
-    try {
-      const parsed = JSON.parse(inlineJson) as ServiceAccountKeyJson;
-      if (parsed.client_email && parsed.private_key) return parsed;
-    } catch {
-      return null;
+    const candidates = [inlineJson];
+    if (!inlineJson.startsWith('{')) {
+      try {
+        candidates.push(Buffer.from(inlineJson, 'base64').toString('utf8'));
+      } catch {
+        // Ignore invalid base64
+      }
+    }
+    for (const candidate of candidates) {
+      try {
+        const parsed = JSON.parse(candidate) as ServiceAccountKeyJson;
+        if (parsed.client_email && parsed.private_key) return parsed;
+      } catch {
+        // Try next format
+      }
     }
   }
 
+  // 2. Separate email + private key environment variables (alternative for Vercel UI)
+  const envEmail = (process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL || '').trim();
+  const envKey = (process.env.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY || '').trim();
+  if (envEmail && envKey) {
+    return {
+      client_email: envEmail,
+      private_key: envKey.replace(/^["']|["']$/g, ''),
+    };
+  }
+
+  // 3. Local JSON key file (./service-account.json)
   const configuredPath = (
     process.env.GOOGLE_SERVICE_ACCOUNT_KEY_PATH || './service-account.json'
   ).trim();

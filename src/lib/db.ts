@@ -9,6 +9,18 @@ import { ensureServerEnvLoaded } from '@/lib/env';
 declare global {
   // eslint-disable-next-line no-var
   var __adsAnalyticsMysqlPool: Pool | undefined;
+  // eslint-disable-next-line no-var
+  var __adsAnalyticsMysqlPoolSig: string | undefined;
+}
+
+function getPoolSignature(): string {
+  return [
+    process.env.MYSQL_HOST || '127.0.0.1',
+    process.env.MYSQL_PORT || '3306',
+    process.env.MYSQL_USER || 'root',
+    process.env.MYSQL_DATABASE || 'dealership_ads_analytics',
+    process.env.MYSQL_SSL || 'false',
+  ].join('|');
 }
 
 function buildPoolConfig(): mysql.PoolOptions {
@@ -18,11 +30,23 @@ function buildPoolConfig(): mysql.PoolOptions {
   const user = process.env.MYSQL_USER || 'root';
   const password = process.env.MYSQL_PASSWORD || '';
   const database = process.env.MYSQL_DATABASE || 'dealership_ads_analytics';
+  const isServerless = Boolean(process.env.VERCEL);
+  const requestedLimit = Number(
+    process.env.MYSQL_CONNECTION_LIMIT || (isServerless ? 2 : 10)
+  );
+  // Cap per-Lambda pool size to 3 on Vercel so shared MySQL hosts (e.g. Hostinger) never hit max_user_connections
   const connectionLimit = Math.max(
-    2,
-    Math.min(50, Number(process.env.MYSQL_CONNECTION_LIMIT || 10))
+    1,
+    Math.min(isServerless ? 3 : 50, requestedLimit || 3)
   );
   const useSsl = process.env.MYSQL_SSL === 'true';
+  const sslConfig = useSsl
+    ? {
+        minVersion: 'TLSv1.2' as const,
+        rejectUnauthorized:
+          process.env.MYSQL_SSL_REJECT_UNAUTHORIZED === 'true',
+      }
+    : undefined;
 
   return {
     host,
@@ -32,20 +56,32 @@ function buildPoolConfig(): mysql.PoolOptions {
     database,
     waitForConnections: true,
     connectionLimit,
+    maxIdle: isServerless ? 1 : connectionLimit,
+    idleTimeout: isServerless ? 10000 : 60000,
+    connectTimeout: 15000,
     queueLimit: 0,
     enableKeepAlive: true,
     keepAliveInitialDelay: 10000,
     dateStrings: true,
     decimalNumbers: true,
     timezone: 'Z',
-    ssl: useSsl ? { rejectUnauthorized: true } : undefined,
+    ssl: sslConfig,
   };
 }
 
 export function getDbPool(): Pool {
   ensureServerEnvLoaded();
-  if (!globalThis.__adsAnalyticsMysqlPool) {
+  const sig = getPoolSignature();
+  if (
+    !globalThis.__adsAnalyticsMysqlPool ||
+    globalThis.__adsAnalyticsMysqlPoolSig !== sig
+  ) {
+    const prevPool = globalThis.__adsAnalyticsMysqlPool;
     globalThis.__adsAnalyticsMysqlPool = mysql.createPool(buildPoolConfig());
+    globalThis.__adsAnalyticsMysqlPoolSig = sig;
+    if (prevPool) {
+      void prevPool.end().catch(() => {});
+    }
   }
   return globalThis.__adsAnalyticsMysqlPool;
 }

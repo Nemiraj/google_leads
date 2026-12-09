@@ -8,13 +8,16 @@ node_modules/
 out/
 build/
 
-# Environment variables (NEVER commit secrets)
+# Environment variables & Google Cloud Service Account keys (NEVER commit secrets)
 .env
 .env.local
 .env.development.local
 .env.test.local
 .env.production.local
+.env*.local
+!.env.example
 service-account*.json
+*-service-account*.json
 
 # Logs & OS
 npm-debug.log*
