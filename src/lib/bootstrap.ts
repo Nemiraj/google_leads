@@ -107,6 +107,31 @@ export async function ensureDatabaseBootstrapped(): Promise<void> {
         }
 
         try {
+          // Fast-path check for Vercel serverless cold starts: if tables & initial accounts/users/leads
+          // are already populated in this database, skip re-running DDL and 800-row snapshot imports.
+          try {
+            const [readyRows] = await dbConn.query<RowDataPacket[]>(
+              `SELECT
+                 (SELECT COUNT(*) FROM users WHERE role = 'super_admin') AS admin_cnt,
+                 (SELECT COUNT(*) FROM users WHERE role = 'dealer_admin') AS dealer_user_cnt,
+                 (SELECT COUNT(*) FROM google_ads_accounts WHERE is_manager_account = 0) AS acct_cnt,
+                 (SELECT COUNT(*) FROM google_ads_leads) AS lead_cnt`
+            );
+            const r = readyRows?.[0];
+            if (
+              r &&
+              Number(r.admin_cnt) >= 1 &&
+              Number(r.dealer_user_cnt) >= 6 &&
+              Number(r.acct_cnt) >= 6 &&
+              Number(r.lead_cnt) >= 65
+            ) {
+              globalThis.__adsDbBootstrapKey = expectedKey;
+              return;
+            }
+          } catch {
+            // Tables do not exist yet; proceed with full schema migration & seed below
+          }
+
           const schemaFile = path.join(
             process.cwd(),
             'database',

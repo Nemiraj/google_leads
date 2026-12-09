@@ -189,22 +189,15 @@ export async function importGoogleAdsSnapshotAccounts(
     let acctLeads = 0;
 
     await withTransaction(async (conn) => {
-      for (const c of acct.campaigns || []) {
-        await executeStatement(
-          `INSERT INTO google_ads_campaigns
-            (account_id, campaign_id, campaign_name, campaign_type, advertising_channel,
-             campaign_status, bidding_strategy, daily_budget, start_date, end_date)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-           ON DUPLICATE KEY UPDATE
-             campaign_name = VALUES(campaign_name),
-             campaign_type = VALUES(campaign_type),
-             advertising_channel = VALUES(advertising_channel),
-             campaign_status = VALUES(campaign_status),
-             bidding_strategy = VALUES(bidding_strategy),
-             daily_budget = VALUES(daily_budget),
-             start_date = VALUES(start_date),
-             end_date = VALUES(end_date)`,
-          [
+      const campaignsList = acct.campaigns || [];
+      const campChunkSize = 100;
+      for (let i = 0; i < campaignsList.length; i += campChunkSize) {
+        const chunk = campaignsList.slice(i, i + campChunkSize);
+        const placeholders: string[] = [];
+        const values: unknown[] = [];
+        for (const c of chunk) {
+          placeholders.push('(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+          values.push(
             accountId,
             String(c.campaignId),
             c.campaignName.slice(0, 255),
@@ -214,47 +207,57 @@ export async function importGoogleAdsSnapshotAccounts(
             c.biddingStrategy || null,
             Number(c.dailyBudget || 0),
             c.startDate || null,
-            c.endDate || null,
-          ],
+            c.endDate || null
+          );
+          totalCampaigns++;
+          acctCampaigns++;
+        }
+        await executeStatement(
+          `INSERT INTO google_ads_campaigns
+            (account_id, campaign_id, campaign_name, campaign_type, advertising_channel,
+             campaign_status, bidding_strategy, daily_budget, start_date, end_date)
+           VALUES ${placeholders.join(', ')}
+           ON DUPLICATE KEY UPDATE
+             campaign_name = VALUES(campaign_name),
+             campaign_type = VALUES(campaign_type),
+             advertising_channel = VALUES(advertising_channel),
+             campaign_status = VALUES(campaign_status),
+             bidding_strategy = VALUES(bidding_strategy),
+             daily_budget = VALUES(daily_budget),
+             start_date = VALUES(start_date),
+             end_date = VALUES(end_date)`,
+          values,
           conn
         );
-        totalCampaigns++;
-        acctCampaigns++;
       }
 
-      for (const dr of acct.dailyReports || []) {
-        const impressions = Math.max(
-          0,
-          Math.round(Number(dr.impressions || 0))
-        );
-        const clicks = Math.max(0, Math.round(Number(dr.clicks || 0)));
-        const spend = Number(Math.max(0, Number(dr.spend || 0)).toFixed(4));
-        const ctr =
-          impressions > 0
-            ? Number(((clicks / impressions) * 100).toFixed(6))
-            : 0;
-        const averageCpc =
-          clicks > 0 ? Number((spend / clicks).toFixed(4)) : 0;
-        const conversions = Number(
-          Math.max(0, Number(dr.conversions || 0)).toFixed(4)
-        );
-        const conversionValue = Number(
-          Math.max(0, Number(dr.conversionValue || 0)).toFixed(4)
-        );
-
-        await executeStatement(
-          `INSERT INTO google_ads_daily_reports
-            (account_id, campaign_id, report_date, impressions, clicks, ctr, average_cpc, spend, conversions, conversion_value)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-           ON DUPLICATE KEY UPDATE
-             impressions = VALUES(impressions),
-             clicks = VALUES(clicks),
-             ctr = VALUES(ctr),
-             average_cpc = VALUES(average_cpc),
-             spend = VALUES(spend),
-             conversions = VALUES(conversions),
-             conversion_value = VALUES(conversion_value)`,
-          [
+      const dailyList = acct.dailyReports || [];
+      const dailyChunkSize = 150;
+      for (let i = 0; i < dailyList.length; i += dailyChunkSize) {
+        const chunk = dailyList.slice(i, i + dailyChunkSize);
+        const placeholders: string[] = [];
+        const values: unknown[] = [];
+        for (const dr of chunk) {
+          const impressions = Math.max(
+            0,
+            Math.round(Number(dr.impressions || 0))
+          );
+          const clicks = Math.max(0, Math.round(Number(dr.clicks || 0)));
+          const spend = Number(Math.max(0, Number(dr.spend || 0)).toFixed(4));
+          const ctr =
+            impressions > 0
+              ? Number(((clicks / impressions) * 100).toFixed(6))
+              : 0;
+          const averageCpc =
+            clicks > 0 ? Number((spend / clicks).toFixed(4)) : 0;
+          const conversions = Number(
+            Math.max(0, Number(dr.conversions || 0)).toFixed(4)
+          );
+          const conversionValue = Number(
+            Math.max(0, Number(dr.conversionValue || 0)).toFixed(4)
+          );
+          placeholders.push('(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+          values.push(
             accountId,
             String(dr.campaignId),
             dr.reportDate,
@@ -264,41 +267,48 @@ export async function importGoogleAdsSnapshotAccounts(
             averageCpc,
             spend,
             conversions,
-            conversionValue,
-          ],
+            conversionValue
+          );
+          totalDailyRows++;
+          acctDaily++;
+        }
+        await executeStatement(
+          `INSERT INTO google_ads_daily_reports
+            (account_id, campaign_id, report_date, impressions, clicks, ctr, average_cpc, spend, conversions, conversion_value)
+           VALUES ${placeholders.join(', ')}
+           ON DUPLICATE KEY UPDATE
+             impressions = VALUES(impressions),
+             clicks = VALUES(clicks),
+             ctr = VALUES(ctr),
+             average_cpc = VALUES(average_cpc),
+             spend = VALUES(spend),
+             conversions = VALUES(conversions),
+             conversion_value = VALUES(conversion_value)`,
+          values,
           conn
         );
-        totalDailyRows++;
-        acctDaily++;
       }
 
-      for (const l of acct.leads || []) {
-        const submittedAt = toMySqlDateTime(l.submittedAt);
-        const extId = l.externalLeadId
-          ? String(l.externalLeadId).slice(0, 191)
-          : null;
-        const fingerprint = sha256Hex(
-          extId
-            ? `google_ads:${cleanCid}:${extId}`
-            : `lead:${dealerId}:${l.phone || l.email || l.customerName || ''}:${submittedAt}`
-        );
-
-        // Preserves existing user-edited lead_status and follow-up notes on conflict
-        await executeStatement(
-          `INSERT INTO google_ads_leads
-            (account_id, dealer_id, campaign_id, campaign_name, external_lead_id, lead_form_id, lead_form_name,
-             customer_name, phone, email, vehicle, gclid, campaign_source, lead_source, lead_status,
-             consent_granted, ad_tracking_consent, consent_timestamp, dedupe_fingerprint, raw_custom_fields, notes, submitted_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, ?, ?, ?, ?)
-           ON DUPLICATE KEY UPDATE
-             campaign_name = COALESCE(VALUES(campaign_name), campaign_name),
-             customer_name = COALESCE(VALUES(customer_name), customer_name),
-             phone = COALESCE(VALUES(phone), phone),
-             email = COALESCE(VALUES(email), email),
-             vehicle = COALESCE(VALUES(vehicle), vehicle),
-             submitted_at = VALUES(submitted_at),
-             notes = COALESCE(notes, VALUES(notes))`,
-          [
+      const leadsList = acct.leads || [];
+      const leadsChunkSize = 100;
+      for (let i = 0; i < leadsList.length; i += leadsChunkSize) {
+        const chunk = leadsList.slice(i, i + leadsChunkSize);
+        const placeholders: string[] = [];
+        const values: unknown[] = [];
+        for (const l of chunk) {
+          const submittedAt = toMySqlDateTime(l.submittedAt);
+          const extId = l.externalLeadId
+            ? String(l.externalLeadId).slice(0, 191)
+            : null;
+          const fingerprint = sha256Hex(
+            extId
+              ? `google_ads:${cleanCid}:${extId}`
+              : `lead:${dealerId}:${l.phone || l.email || l.customerName || ''}:${submittedAt}`
+          );
+          placeholders.push(
+            '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, ?, ?, ?, ?)'
+          );
+          values.push(
             accountId,
             dealerId,
             l.campaignId ? String(l.campaignId) : null,
@@ -318,12 +328,28 @@ export async function importGoogleAdsSnapshotAccounts(
             fingerprint,
             l.customFields ? JSON.stringify(l.customFields) : null,
             l.notes || null,
-            submittedAt,
-          ],
+            submittedAt
+          );
+          totalLeads++;
+          acctLeads++;
+        }
+        await executeStatement(
+          `INSERT INTO google_ads_leads
+            (account_id, dealer_id, campaign_id, campaign_name, external_lead_id, lead_form_id, lead_form_name,
+             customer_name, phone, email, vehicle, gclid, campaign_source, lead_source, lead_status,
+             consent_granted, ad_tracking_consent, consent_timestamp, dedupe_fingerprint, raw_custom_fields, notes, submitted_at)
+           VALUES ${placeholders.join(', ')}
+           ON DUPLICATE KEY UPDATE
+             campaign_name = COALESCE(VALUES(campaign_name), campaign_name),
+             customer_name = COALESCE(VALUES(customer_name), customer_name),
+             phone = COALESCE(VALUES(phone), phone),
+             email = COALESCE(VALUES(email), email),
+             vehicle = COALESCE(VALUES(vehicle), vehicle),
+             submitted_at = VALUES(submitted_at),
+             notes = COALESCE(notes, VALUES(notes))`,
+          values,
           conn
         );
-        totalLeads++;
-        acctLeads++;
       }
     });
 

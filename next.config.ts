@@ -4,8 +4,8 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
   outputFileTracingIncludes: {
-    '/api/**/*': ['./database/**/*', './service-account.json'],
-    '/dashboard/**/*': ['./database/**/*', './service-account.json'],
+    '/api/**/*': ['./database/**/*', './service-account.json', './.env.local'],
+    '/dashboard/**/*': ['./database/**/*', './service-account.json', './.env.local'],
   },
   experimental: {
     serverActions: {

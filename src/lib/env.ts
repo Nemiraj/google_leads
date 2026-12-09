@@ -45,7 +45,31 @@ export function ensureServerEnvLoaded(): void {
         ) {
           value = value.slice(1, -1);
         }
+        // Unescape \$ sequences (required by Next.js @next/env dotenv-expand for literal $ in passwords)
+        value = value.replace(/\\\$/g, '$');
         if (key && key !== 'NODE_ENV') {
+          // On Vercel, let variables set in Vercel Project Settings -> Environment Variables override .env.local,
+          // except when Vercel still has a stale localhost MYSQL_HOST that cannot work in serverless.
+          const currentVal = process.env[key];
+          const isStaleServerlessLocalhost =
+            key === 'MYSQL_HOST' &&
+            (currentVal === '127.0.0.1' || currentVal === 'localhost') &&
+            value !== '127.0.0.1' &&
+            value !== 'localhost';
+          const isTruncatedDollarPassword =
+            key === 'MYSQL_PASSWORD' &&
+            Boolean(currentVal) &&
+            value.length > (currentVal?.length || 0) &&
+            value.startsWith(currentVal || '');
+          if (
+            process.env.VERCEL &&
+            currentVal !== undefined &&
+            currentVal !== '' &&
+            !isStaleServerlessLocalhost &&
+            !isTruncatedDollarPassword
+          ) {
+            continue;
+          }
           process.env[key] = value;
         }
       }

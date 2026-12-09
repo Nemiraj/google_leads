@@ -22,6 +22,8 @@ interface UserLoginRow extends RowDataPacket {
   is_active: number;
 }
 
+export const maxDuration = 60;
+
 export async function POST(request: NextRequest) {
   try {
     await ensureDatabaseBootstrapped();

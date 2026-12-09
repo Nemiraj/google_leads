@@ -73,6 +73,48 @@ export function handleApiError(error: unknown): NextResponse {
     );
   }
 
+  // Surface MySQL / database connectivity issues clearly so configuration problems are obvious
+  const errCode = (error as { code?: string })?.code || '';
+  if (
+    errCode === 'ECONNREFUSED' ||
+    safeMsg.includes('ECONNREFUSED')
+  ) {
+    const isLocalhost =
+      safeMsg.includes('127.0.0.1') || safeMsg.includes('localhost');
+    return NextResponse.json(
+      {
+        success: false,
+        error: {
+          code: 'DATABASE_CONNECTION_REFUSED',
+          message: isLocalhost
+            ? 'Database connection failed (127.0.0.1:3306 refused). On Vercel, MYSQL_HOST cannot be 127.0.0.1 — set MYSQL_HOST to your Hostinger Remote MySQL IP/hostname and allow Any Host (%) in Hostinger -> Databases -> Remote MySQL.'
+            : `Database connection refused (${safeMsg}). Verify MYSQL_HOST, MYSQL_PORT, and Remote MySQL firewall access.`,
+        },
+      },
+      { status: 503 }
+    );
+  }
+
+  if (
+    errCode === 'ER_ACCESS_DENIED_ERROR' ||
+    errCode === 'ER_DBACCESS_DENIED_ERROR' ||
+    errCode === 'ENOTFOUND' ||
+    errCode === 'ETIMEDOUT' ||
+    errCode === 'EHOSTUNREACH' ||
+    safeMsg.includes('Access denied for user')
+  ) {
+    return NextResponse.json(
+      {
+        success: false,
+        error: {
+          code: 'DATABASE_AUTH_OR_NETWORK_ERROR',
+          message: `MySQL connection error (${errCode || 'DB_ERROR'}): ${safeMsg}. Ensure Remote MySQL -> "Any Host (%)" is enabled for this database in Hostinger hPanel.`,
+        },
+      },
+      { status: 503 }
+    );
+  }
+
   return NextResponse.json(
     {
       success: false,

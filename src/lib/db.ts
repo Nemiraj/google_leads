@@ -14,12 +14,14 @@ declare global {
 }
 
 function getPoolSignature(): string {
+  const pw = process.env.MYSQL_PASSWORD || '';
   return [
     process.env.MYSQL_HOST || '127.0.0.1',
     process.env.MYSQL_PORT || '3306',
     process.env.MYSQL_USER || 'root',
     process.env.MYSQL_DATABASE || 'dealership_ads_analytics',
     process.env.MYSQL_SSL || 'false',
+    String(pw.length),
   ].join('|');
 }
 
