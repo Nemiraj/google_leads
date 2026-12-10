@@ -8,23 +8,15 @@ import { useDashboard } from '@/components/layout/DashboardContext';
 import {
   IconAlertTriangle,
   IconCalendar,
-  IconCheckCircle,
-  IconClick,
   IconClock,
-  IconDollar,
-  IconEye,
   IconGoogle,
   IconLeads,
-  IconPhoneCall,
   IconRefresh,
   IconSparkles,
-  IconTarget,
-  IconTrendUp,
 } from '@/components/ui/Icons';
 import {
   formatCurrency,
   formatNumber,
-  formatPercent,
 } from '@/lib/format';
 import type {
   DailyPerformancePoint,
@@ -190,9 +182,32 @@ export default function DashboardOverviewPage() {
             </h1>
           </div>
 
-          <div className="inline-flex items-center gap-2 rounded-2xl border border-slate-200/90 bg-white px-3.5 py-2 text-xs font-bold text-slate-800 shadow-card">
-            <IconGoogle className="h-4 w-4" />
-            <span>Google Ads &amp; Leads</span>
+          <div className="flex flex-wrap items-center gap-2">
+
+
+            {datePreset === 'custom' && (
+              <div className="flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 shadow-card">
+                <IconCalendar className="h-3.5 w-3.5 text-slate-400" />
+                <input
+                  type="date"
+                  value={customStartDate}
+                  onChange={(e) => setCustomStartDate(e.target.value)}
+                  className="bg-transparent text-xs font-semibold text-slate-800 focus:outline-none"
+                />
+                <span className="text-xs text-slate-400">→</span>
+                <input
+                  type="date"
+                  value={customEndDate}
+                  onChange={(e) => setCustomEndDate(e.target.value)}
+                  className="bg-transparent text-xs font-semibold text-slate-800 focus:outline-none"
+                />
+              </div>
+            )}
+
+            <div className="inline-flex h-9 items-center gap-2 rounded-xl border border-slate-200/90 bg-white px-3.5 text-xs font-bold text-slate-800 shadow-card">
+              <IconGoogle className="h-4 w-4" />
+              <span>Google Ads &amp; Leads</span>
+            </div>
           </div>
         </div>
       ) : (
@@ -224,25 +239,6 @@ export default function DashboardOverviewPage() {
 
           {/* Dealership Date Filters + Instant Refresh */}
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex flex-wrap items-center rounded-xl border border-slate-200/90 bg-slate-100/80 p-1">
-              {QUICK_DATE_FILTERS.map((f) => {
-                const active = datePreset === f.value;
-                return (
-                  <button
-                    key={f.value}
-                    type="button"
-                    onClick={() => setDatePreset(f.value)}
-                    className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
-                      active
-                        ? 'bg-slate-900 text-white shadow-sm'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    {f.label}
-                  </button>
-                );
-              })}
-            </div>
 
             {datePreset === 'custom' && (
               <div className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5">
@@ -271,9 +267,8 @@ export default function DashboardOverviewPage() {
               className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 shadow-sm transition hover:border-slate-300 hover:bg-slate-50 disabled:opacity-50"
             >
               <IconRefresh
-                className={`h-3.5 w-3.5 text-blue-600 ${
-                  refreshing ? 'animate-spin' : ''
-                }`}
+                className={`h-3.5 w-3.5 text-blue-600 ${refreshing ? 'animate-spin' : ''
+                  }`}
               />
               <span>Refresh</span>
             </button>
@@ -327,9 +322,7 @@ export default function DashboardOverviewPage() {
               <section className="space-y-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2.5">
-                    <span className="inline-flex h-6 items-center rounded-md bg-blue-600 px-2 text-[11px] font-extrabold uppercase tracking-wider text-white">
-                      Section A
-                    </span>
+
                     <h2 className="text-base font-extrabold tracking-tight text-slate-900">
                       {periodLabel} Ads Performance Summary
                     </h2>
@@ -349,61 +342,38 @@ export default function DashboardOverviewPage() {
                   </span>
                 </div>
 
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
                   <BentoKpiCard
                     label="Total Ad Spend"
                     value={formatCurrency(
                       summary.totalSpend,
                       summary.primaryCurrency
                     )}
-                    badge={`CPC ${formatCurrency(summary.averageCpc, summary.primaryCurrency)}`}
-                    subtitle="Total advertising expenditure in period"
-                    icon={<IconDollar className="h-4 w-4" />}
                     tone="blue"
                   />
                   <BentoKpiCard
                     label="Total Impressions"
                     value={formatNumber(summary.totalImpressions)}
-                    badge={`CTR ${formatPercent(summary.ctr)}`}
-                    subtitle="Total ad impressions generated"
-                    icon={<IconEye className="h-4 w-4" />}
                     tone="indigo"
                   />
                   <BentoKpiCard
                     label="Total Clicks"
                     value={formatNumber(summary.totalClicks)}
-                    badge={`${formatPercent(summary.ctr)} CTR`}
-                    subtitle="Total ad clicks received"
-                    icon={<IconClick className="h-4 w-4" />}
                     tone="sky"
                   />
                   <BentoKpiCard
                     label="Total Conversions"
                     value={formatNumber(summary.activeCampaignConversions, 2)}
-                    badge={`CPA ${formatCurrency(
-                      summary.activeCampaignConversions > 0
-                        ? summary.totalSpend / summary.activeCampaignConversions
-                        : 0,
-                      summary.primaryCurrency
-                    )}`}
-                    subtitle="Conversions from active campaigns"
-                    icon={<IconTarget className="h-4 w-4" />}
                     tone="emerald"
                   />
                   <BentoKpiCard
                     label="Total Leads"
                     value={formatNumber(summary.totalLeads)}
-                    badge={`CPL ${formatCurrency(summary.costPerLead, summary.primaryCurrency)}`}
-                    subtitle={`${summary.googleFormLeads} Call/Form · ${summary.websiteLeads} Website`}
-                    icon={<IconPhoneCall className="h-4 w-4" />}
                     tone="amber"
                   />
                   <BentoKpiCard
                     label="Qualified Leads"
                     value={formatNumber(summary.qualifiedLeads)}
-                    badge={`${summary.qualificationPercentage.toFixed(2)}% Qual.`}
-                    subtitle="Leads marked Scheduled (YES) in CRM"
-                    icon={<IconCheckCircle className="h-4 w-4" />}
                     tone="emerald"
                   />
                 </div>
@@ -414,16 +384,12 @@ export default function DashboardOverviewPage() {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <div className="flex items-center gap-2.5">
-                      <span className="inline-flex h-6 items-center rounded-md bg-indigo-600 px-2 text-[11px] font-extrabold uppercase tracking-wider text-white">
-                        Section B
-                      </span>
+
                       <h2 className="text-base font-extrabold tracking-tight text-slate-900">
                         Lead Status Overview
                       </h2>
                     </div>
-                    <p className="mt-1 text-xs text-slate-500">
-                      Classified strictly from each lead&apos;s latest saved CRM remark update — blank or unupdated leads remain Pending (never counted as NO).
-                    </p>
+
                   </div>
                   <Link
                     href="/dashboard/leads"
@@ -440,7 +406,6 @@ export default function DashboardOverviewPage() {
                     title="New Patients (YES)"
                     count={summary.leadStatusOverview.newPatientsYes}
                     totalLeads={summary.totalLeads}
-                    ruleText="Latest New Patient remark = YES"
                     tone="blue"
                   />
                   <LeadClassificationCard
@@ -448,7 +413,6 @@ export default function DashboardOverviewPage() {
                     title="Old Patients (NO)"
                     count={summary.leadStatusOverview.oldPatientsNo}
                     totalLeads={summary.totalLeads}
-                    ruleText="Latest New Patient remark = NO"
                     tone="slate"
                   />
                   <LeadClassificationCard
@@ -456,7 +420,6 @@ export default function DashboardOverviewPage() {
                     title="Scheduled (YES)"
                     count={summary.leadStatusOverview.scheduledYes}
                     totalLeads={summary.totalLeads}
-                    ruleText="Latest Scheduled remark = YES"
                     tone="emerald"
                   />
                   <LeadClassificationCard
@@ -464,7 +427,6 @@ export default function DashboardOverviewPage() {
                     title="Not Scheduled (NO)"
                     count={summary.leadStatusOverview.notScheduledNo}
                     totalLeads={summary.totalLeads}
-                    ruleText="Latest Scheduled remark = NO"
                     tone="rose"
                   />
                   <LeadClassificationCard
@@ -472,7 +434,6 @@ export default function DashboardOverviewPage() {
                     title="Pending / Not Updated"
                     count={summary.leadStatusOverview.pendingNotUpdated}
                     totalLeads={summary.totalLeads}
-                    ruleText={`Patient pending: ${summary.leadStatusOverview.patientPending} · Schedule pending: ${summary.leadStatusOverview.scheduledPending}`}
                     tone="amber"
                   />
                 </div>
@@ -481,9 +442,7 @@ export default function DashboardOverviewPage() {
               {/* SECTION C – LEAD QUALIFICATION PERCENTAGE */}
               <section className="space-y-3.5">
                 <div className="flex items-center gap-2.5">
-                  <span className="inline-flex h-6 items-center rounded-md bg-emerald-600 px-2 text-[11px] font-extrabold uppercase tracking-wider text-white">
-                    Section C
-                  </span>
+
                   <h2 className="text-base font-extrabold tracking-tight text-slate-900">
                     Lead Qualification Analytics
                   </h2>
@@ -503,105 +462,16 @@ export default function DashboardOverviewPage() {
                         <span className="text-4xl font-extrabold tracking-tight text-slate-900 tabular-nums sm:text-5xl">
                           {summary.qualificationPercentage.toFixed(2)}%
                         </span>
-                        <span className="text-xs font-semibold text-slate-500">
-                          ({formatNumber(summary.qualifiedLeads)} /{' '}
-                          {formatNumber(summary.totalLeads)} leads)
-                        </span>
+
                       </div>
 
-                      <p className="mt-2 text-xs leading-relaxed text-slate-500">
-                        Formula:{' '}
-                        <span className="font-mono font-semibold text-slate-700">
-                          (Scheduled Leads ÷ Total Leads) × 100
-                        </span>
-                        . Uses verified Scheduled (YES) leads as the numerator.
-                      </p>
+
                     </div>
 
                     <div className="space-y-4 lg:col-span-7">
-                      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-                        <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/50 p-3.5">
-                          <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-700">
-                            Scheduled Leads
-                          </div>
-                          <div className="mt-1 text-2xl font-extrabold text-emerald-900 tabular-nums">
-                            {formatNumber(
-                              summary.leadStatusOverview.scheduledYes
-                            )}
-                          </div>
-                          <div className="mt-0.5 text-[11px] font-medium text-emerald-700/80">
-                            Numerator (Scheduled = YES)
-                          </div>
-                        </div>
 
-                        <div className="rounded-xl border border-blue-200/80 bg-blue-50/50 p-3.5">
-                          <div className="text-[11px] font-bold uppercase tracking-wider text-blue-700">
-                            Total Leads
-                          </div>
-                          <div className="mt-1 text-2xl font-extrabold text-slate-900 tabular-nums">
-                            {formatNumber(summary.totalLeads)}
-                          </div>
-                          <div className="mt-0.5 text-[11px] font-medium text-blue-700/80">
-                            Denominator (Selected Range)
-                          </div>
-                        </div>
 
-                        <div className="col-span-2 rounded-xl border border-slate-200/80 bg-slate-50/80 p-3.5 sm:col-span-1">
-                          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                            Remaining Leads
-                          </div>
-                          <div className="mt-1 text-2xl font-extrabold text-slate-800 tabular-nums">
-                            {formatNumber(
-                              Math.max(
-                                0,
-                                summary.totalLeads -
-                                  summary.leadStatusOverview.scheduledYes
-                              )
-                            )}
-                          </div>
-                          <div className="mt-0.5 text-[11px] font-medium text-slate-500">
-                            {formatNumber(
-                              summary.leadStatusOverview.notScheduledNo
-                            )}{' '}
-                            Not Sched ·{' '}
-                            {formatNumber(
-                              summary.leadStatusOverview.scheduledPending
-                            )}{' '}
-                            Pending
-                          </div>
-                        </div>
-                      </div>
 
-                      <div className="rounded-xl border border-slate-200/80 bg-slate-50/60 p-4">
-                        <div className="mb-2 flex items-center justify-between text-xs">
-                          <span className="font-bold text-slate-700">
-                            Qualification Conversion Progress
-                          </span>
-                          <span className="font-mono font-extrabold text-emerald-700 tabular-nums">
-                            {summary.qualificationPercentage.toFixed(2)}%
-                          </span>
-                        </div>
-
-                        <div className="h-3.5 w-full overflow-hidden rounded-full bg-slate-200/90 p-0.5">
-                          <div
-                            className="h-full rounded-full bg-gradient-to-r from-emerald-500 via-teal-500 to-blue-600 transition-all duration-500"
-                            style={{
-                              width: `${Math.min(
-                                100,
-                                Math.max(0, summary.qualificationPercentage)
-                              )}%`,
-                            }}
-                          />
-                        </div>
-
-                        <div className="mt-2 flex justify-between font-mono text-[10px] font-semibold text-slate-400">
-                          <span>0%</span>
-                          <span>25%</span>
-                          <span>50%</span>
-                          <span>75%</span>
-                          <span>100%</span>
-                        </div>
-                      </div>
                     </div>
                   </div>
                 </div>
@@ -618,33 +488,21 @@ export default function DashboardOverviewPage() {
                   summary.totalSpend,
                   summary.primaryCurrency
                 )}
-                badge={summary.primaryCurrency}
-                subtitle="Verified Google Ads expenditure"
-                icon={<IconDollar className="h-4 w-4" />}
                 tone="blue"
               />
               <BentoKpiCard
                 label="Total Impressions"
                 value={formatNumber(summary.totalImpressions)}
-                badge={`CTR ${formatPercent(summary.ctr)}`}
-                subtitle="Ad views across Google networks"
-                icon={<IconEye className="h-4 w-4" />}
                 tone="indigo"
               />
               <BentoKpiCard
                 label="Total Clicks"
                 value={formatNumber(summary.totalClicks)}
-                badge={`${formatPercent(summary.ctr)} CTR`}
-                subtitle="High-intent user ad interactions"
-                icon={<IconClick className="h-4 w-4" />}
                 tone="sky"
               />
               <BentoKpiCard
                 label="Total Conversions"
                 value={formatNumber(summary.totalConversions, 2)}
-                badge={`${formatPercent(summary.conversionRate)} CVR`}
-                subtitle={`Conv. Value: ${formatCurrency(summary.conversionValue, summary.primaryCurrency)}`}
-                icon={<IconTarget className="h-4 w-4" />}
                 tone="emerald"
               />
               <BentoKpiCard
@@ -653,9 +511,6 @@ export default function DashboardOverviewPage() {
                   summary.averageCpc,
                   summary.primaryCurrency
                 )}
-                badge="Spend / Click"
-                subtitle="Blended cost per ad click"
-                icon={<IconTrendUp className="h-4 w-4" />}
                 tone="slate"
               />
               <BentoKpiCard
@@ -664,9 +519,6 @@ export default function DashboardOverviewPage() {
                   summary.costPerConversion,
                   summary.primaryCurrency
                 )}
-                badge="CPA"
-                subtitle="Spend / Google Ads conversion"
-                icon={<IconCheckCircle className="h-4 w-4" />}
                 tone="rose"
               />
 
@@ -674,47 +526,19 @@ export default function DashboardOverviewPage() {
               <div className="relative overflow-hidden rounded-2xl border border-amber-200/80 bg-gradient-to-br from-white via-white to-amber-50/60 p-5 shadow-card transition hover:shadow-card-hover sm:col-span-2">
                 <div className="flex items-start justify-between gap-4">
                   <div>
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                        Verified Google Leads
-                      </span>
-                      <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-bold text-amber-800">
-                        CPL{' '}
-                        {formatCurrency(
-                          summary.costPerLead,
-                          summary.primaryCurrency
-                        )}
-                      </span>
-                    </div>
-                    <div className="mt-2 flex items-baseline gap-3">
-                      <span className="text-3xl font-extrabold tracking-tight text-slate-900 tabular-nums">
+                    <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                      Verified Google Leads
+                    </span>
+                    <div className="mt-3 flex items-baseline gap-3">
+                      <span className="text-2xl font-extrabold tracking-tight text-slate-900 tabular-nums">
                         {formatNumber(summary.totalLeads)}
                       </span>
-                      <span className="text-xs font-medium text-slate-500">
-                        actual stored MySQL lead records
-                      </span>
                     </div>
                   </div>
 
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-600 ring-1 ring-amber-500/20">
-                    <IconPhoneCall className="h-5 w-5" />
-                  </div>
-                </div>
-
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-amber-200/50 pt-3 text-xs">
-                  <div className="flex items-center gap-4">
-                    <span className="inline-flex items-center gap-1.5 font-semibold text-slate-700">
-                      <span className="h-2 w-2 rounded-full bg-blue-600" />
-                      {summary.googleFormLeads} Google Call / Form Leads
-                    </span>
-                    <span className="inline-flex items-center gap-1.5 font-semibold text-slate-700">
-                      <span className="h-2 w-2 rounded-full bg-emerald-500" />
-                      {summary.websiteLeads} Website GCLID Leads
-                    </span>
-                  </div>
                   <Link
                     href="/dashboard/leads"
-                    className="font-bold text-blue-600 hover:text-blue-700 hover:underline"
+                    className="text-xs font-bold text-blue-600 hover:text-blue-700 hover:underline"
                   >
                     Open Leads CRM →
                   </Link>
@@ -799,90 +623,33 @@ export default function DashboardOverviewPage() {
 function BentoKpiCard({
   label,
   value,
-  badge,
-  subtitle,
-  icon,
   tone,
 }: {
   label: string;
   value: string;
-  badge: string;
-  subtitle: string;
-  icon: React.ReactNode;
   tone: 'blue' | 'indigo' | 'sky' | 'emerald' | 'slate' | 'rose' | 'amber';
 }) {
-  const toneStyles: Record<
-    typeof tone,
-    { iconBg: string; badgeBg: string; topBar: string }
-  > = {
-    blue: {
-      iconBg: 'bg-blue-50 text-blue-600 ring-blue-200/60',
-      badgeBg: 'bg-blue-50 text-blue-700',
-      topBar: 'from-blue-600 to-indigo-500',
-    },
-    indigo: {
-      iconBg: 'bg-indigo-50 text-indigo-600 ring-indigo-200/60',
-      badgeBg: 'bg-indigo-50 text-indigo-700',
-      topBar: 'from-indigo-500 to-purple-500',
-    },
-    sky: {
-      iconBg: 'bg-sky-50 text-sky-600 ring-sky-200/60',
-      badgeBg: 'bg-sky-50 text-sky-700',
-      topBar: 'from-sky-500 to-blue-500',
-    },
-    emerald: {
-      iconBg: 'bg-emerald-50 text-emerald-600 ring-emerald-200/60',
-      badgeBg: 'bg-emerald-50 text-emerald-700',
-      topBar: 'from-emerald-500 to-teal-500',
-    },
-    slate: {
-      iconBg: 'bg-slate-100 text-slate-700 ring-slate-200/80',
-      badgeBg: 'bg-slate-100 text-slate-700',
-      topBar: 'from-slate-600 to-slate-800',
-    },
-    rose: {
-      iconBg: 'bg-rose-50 text-rose-600 ring-rose-200/60',
-      badgeBg: 'bg-rose-50 text-rose-700',
-      topBar: 'from-rose-500 to-pink-500',
-    },
-    amber: {
-      iconBg: 'bg-amber-50 text-amber-600 ring-amber-200/60',
-      badgeBg: 'bg-amber-50 text-amber-800',
-      topBar: 'from-amber-500 to-orange-500',
-    },
+  const topBars: Record<typeof tone, string> = {
+    blue: 'from-blue-600 to-indigo-500',
+    indigo: 'from-indigo-500 to-purple-500',
+    sky: 'from-sky-500 to-blue-500',
+    emerald: 'from-emerald-500 to-teal-500',
+    slate: 'from-slate-600 to-slate-800',
+    rose: 'from-rose-500 to-pink-500',
+    amber: 'from-amber-500 to-orange-500',
   };
 
-  const st = toneStyles[tone];
-
   return (
-    <div className="group relative overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-5 shadow-card transition hover:-translate-y-0.5 hover:shadow-card-hover">
+    <div className="group relative overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-4 shadow-card transition hover:-translate-y-0.5 hover:shadow-card-hover">
       <div
-        className={`absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${st.topBar} opacity-80`}
+        className={`absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${topBars[tone]} opacity-80`}
       />
-      <div className="flex items-start justify-between gap-3">
-        <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
-          {label}
-        </span>
-        <div
-          className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ring-1 ${st.iconBg}`}
-        >
-          {icon}
-        </div>
+      <div className="text-[11px] font-bold uppercase leading-tight tracking-wider text-slate-500">
+        {label}
       </div>
 
-      <div className="mt-3 text-2xl font-extrabold tracking-tight text-slate-900 tabular-nums">
+      <div className="mt-3 text-xl font-extrabold tracking-tight text-slate-900 tabular-nums xl:text-2xl">
         {value}
-      </div>
-
-      <div className="mt-3 flex items-center justify-between gap-2">
-        <span className="truncate text-[11px] font-medium text-slate-500">
-          {subtitle}
-        </span>
-        <span
-          className={`shrink-0 rounded-md px-2 py-0.5 font-mono text-[10px] font-bold tabular-nums ${st.badgeBg}`}
-        >
-          {badge}
-        </span>
       </div>
     </div>
   );
@@ -893,14 +660,12 @@ function LeadClassificationCard({
   title,
   count,
   totalLeads,
-  ruleText,
   tone,
 }: {
   category: string;
   title: string;
   count: number;
   totalLeads: number;
-  ruleText: string;
   tone: 'blue' | 'slate' | 'emerald' | 'rose' | 'amber';
 }) {
   const share =
@@ -951,12 +716,12 @@ function LeadClassificationCard({
       <div>
         <div className="flex items-center justify-between gap-1.5">
           <span className="truncate text-[10px] font-bold uppercase tracking-wider text-slate-400">
-            {category}
+
           </span>
           <span
             className={`shrink-0 rounded-full px-2 py-0.5 font-mono text-[10px] font-bold tabular-nums ${st.pill}`}
           >
-            {share}%
+
           </span>
         </div>
 
@@ -970,22 +735,16 @@ function LeadClassificationCard({
         </div>
       </div>
 
-      <div className="mt-3 pt-2.5 border-t border-slate-100">
-        <div className="mb-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
-          <div
-            className={`h-full rounded-full ${st.bar} transition-all duration-500`}
-            style={{
-              width: `${
-                totalLeads > 0
-                  ? Math.min(100, Math.max(0, (count / totalLeads) * 100))
-                  : 0
+      <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+        <div
+          className={`h-full rounded-full ${st.bar} transition-all duration-500`}
+          style={{
+            width: `${totalLeads > 0
+              ? Math.min(100, Math.max(0, (count / totalLeads) * 100))
+              : 0
               }%`,
-            }}
-          />
-        </div>
-        <p className="text-[11px] font-medium leading-snug text-slate-500">
-          {ruleText}
-        </p>
+          }}
+        />
       </div>
     </div>
   );
@@ -1002,16 +761,14 @@ function DarkSpendTile({
 }) {
   return (
     <div
-      className={`rounded-xl p-3.5 transition ${
-        highlighted
-          ? 'bg-gradient-to-br from-blue-600 to-indigo-600 shadow-glow-blue ring-1 ring-white/20'
-          : 'border border-white/[0.08] bg-white/[0.04] hover:bg-white/[0.07]'
-      }`}
+      className={`rounded-xl p-3.5 transition ${highlighted
+        ? 'bg-gradient-to-br from-blue-600 to-indigo-600 shadow-glow-blue ring-1 ring-white/20'
+        : 'border border-white/[0.08] bg-white/[0.04] hover:bg-white/[0.07]'
+        }`}
     >
       <div
-        className={`text-[11px] font-semibold ${
-          highlighted ? 'text-blue-100' : 'text-slate-400'
-        }`}
+        className={`text-[11px] font-semibold ${highlighted ? 'text-blue-100' : 'text-slate-400'
+          }`}
       >
         {label}
       </div>

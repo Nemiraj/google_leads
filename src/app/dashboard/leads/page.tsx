@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import dayjs from 'dayjs';
 import utc from 'dayjs/plugin/utc';
 import { useDashboard } from '@/components/layout/DashboardContext';
@@ -18,47 +18,15 @@ import {
   IconLeads,
   IconPhoneCall,
   IconPlus,
-  IconSearch,
 } from '@/components/ui/Icons';
 import { formatNumber } from '@/lib/format';
 import type {
-  CampaignPerformanceRow,
   GoogleAdsLeadRow,
   LeadRemarkRow,
   LeadStatus,
 } from '@/types/ads';
 
 dayjs.extend(utc);
-
-const ALL_LEAD_STATUSES: LeadStatus[] = [
-  'New',
-  'RNR',
-  'Follow Up',
-  'Interested',
-  'Appointment Booked',
-  'Contacted',
-  'Qualified',
-  'Converted',
-  'Out of Service',
-  'Switched Off',
-  'Busy',
-  'Not Interested',
-  'Wrong Number',
-  'Lost',
-];
-
-const QUICK_FILTER_STATUSES: LeadStatus[] = [
-  'New',
-  'RNR',
-  'Follow Up',
-  'Interested',
-  'Appointment Booked',
-  'Contacted',
-  'Qualified',
-  'Converted',
-  'Out of Service',
-  'Not Interested',
-];
 
 function getStatusBadgeStyle(status: string): {
   pill: string;
@@ -239,17 +207,9 @@ export default function GoogleAdsLeadsPage() {
     user.role
   );
 
-  const [search, setSearch] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [leadSource, setLeadSource] = useState('all');
-  const [leadStatus, setLeadStatus] = useState('all');
-  const [campaignFilter, setCampaignFilter] = useState('all');
   const [page, setPage] = useState(1);
   const pageSize = 20;
 
-  const [campaignsList, setCampaignsList] = useState<CampaignPerformanceRow[]>(
-    []
-  );
   const [leads, setLeads] = useState<GoogleAdsLeadRow[]>([]);
   const [resolvedRange, setResolvedRange] = useState<{
     startDate: string;
@@ -298,32 +258,6 @@ export default function GoogleAdsLeadsPage() {
   const [localReloadTick, setLocalReloadTick] = useState(0);
 
   useEffect(() => {
-    const t = setTimeout(() => {
-      setDebouncedSearch(search);
-      setPage(1);
-    }, 300);
-    return () => clearTimeout(t);
-  }, [search]);
-
-  useEffect(() => {
-    async function fetchCampaignOptions() {
-      try {
-        const qs = buildFilterQueryString({ pageSize: 100 });
-        const res = await fetch(`/api/google-ads/campaigns?${qs}`, {
-          cache: 'no-store',
-        });
-        const json = await res.json();
-        if (res.ok && json.success) {
-          setCampaignsList(json.campaigns || []);
-        }
-      } catch {
-        // Ignore dropdown load errors
-      }
-    }
-    void fetchCampaignOptions();
-  }, [buildFilterQueryString, refreshVersion]);
-
-  useEffect(() => {
     let active = true;
     async function loadLeads() {
       if (!hasLoadedOnceRef.current) {
@@ -332,10 +266,6 @@ export default function GoogleAdsLeadsPage() {
       setError(null);
       try {
         const qs = buildFilterQueryString({
-          search: debouncedSearch || undefined,
-          leadSource: leadSource !== 'all' ? leadSource : undefined,
-          leadStatus: leadStatus !== 'all' ? leadStatus : undefined,
-          campaignId: campaignFilter !== 'all' ? campaignFilter : undefined,
           page,
           pageSize,
         });
@@ -368,16 +298,7 @@ export default function GoogleAdsLeadsPage() {
     return () => {
       active = false;
     };
-  }, [
-    buildFilterQueryString,
-    debouncedSearch,
-    leadSource,
-    leadStatus,
-    campaignFilter,
-    page,
-    refreshVersion,
-    localReloadTick,
-  ]);
+  }, [buildFilterQueryString, page, refreshVersion, localReloadTick]);
 
   async function toggleRemarksSection(lead: GoogleAdsLeadRow) {
     if (expandedLeadId === lead.id) {
@@ -507,10 +428,6 @@ export default function GoogleAdsLeadsPage() {
 
   function handleExportCsv() {
     const qs = buildFilterQueryString({
-      search: debouncedSearch || undefined,
-      leadSource: leadSource !== 'all' ? leadSource : undefined,
-      leadStatus: leadStatus !== 'all' ? leadStatus : undefined,
-      campaignId: campaignFilter !== 'all' ? campaignFilter : undefined,
       format: 'csv',
     });
     window.location.href = `/api/google-ads/leads?${qs}`;
@@ -571,18 +488,6 @@ export default function GoogleAdsLeadsPage() {
       setFormSubmitting(false);
     }
   }
-
-  const statusCountsOnPage = useMemo(() => {
-    const map: Record<string, number> = {};
-    let googleCount = 0;
-    let webCount = 0;
-    for (const l of leads) {
-      map[l.leadStatus] = (map[l.leadStatus] || 0) + 1;
-      if (l.leadSource === 'google_lead_form') googleCount += 1;
-      else webCount += 1;
-    }
-    return { map, googleCount, webCount };
-  }, [leads]);
 
   return (
     <div className="space-y-6 animate-fade-in">
@@ -657,150 +562,6 @@ export default function GoogleAdsLeadsPage() {
         </div>
       </div>
 
-      {/* Status Filter Pills + Search Command Bar */}
-      <div className="space-y-3.5 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-card">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3.5">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => {
-                setLeadStatus('all');
-                setPage(1);
-              }}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
-                leadStatus === 'all'
-                  ? 'bg-slate-900 text-white shadow-sm'
-                  : 'border border-slate-200/80 bg-slate-50 text-slate-600 hover:bg-white hover:text-slate-900'
-              }`}
-            >
-              All Leads
-              <span
-                className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${
-                  leadStatus === 'all'
-                    ? 'bg-white/15 text-white'
-                    : 'bg-slate-200/70 text-slate-700'
-                }`}
-              >
-                {formatNumber(totalCount)}
-              </span>
-            </button>
-
-            {QUICK_FILTER_STATUSES.map((st) => {
-              const active = leadStatus === st;
-              const style = getStatusBadgeStyle(st);
-              const cnt = statusCountsOnPage.map[st] || 0;
-              if (!active && cnt === 0 && !['New', 'RNR', 'Follow Up', 'Qualified', 'Appointment Booked'].includes(st)) {
-                return null;
-              }
-              return (
-                <button
-                  key={st}
-                  type="button"
-                  onClick={() => {
-                    setLeadStatus(st);
-                    setPage(1);
-                  }}
-                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
-                    active
-                      ? `${style.pill} ring-2 ring-slate-900/5 shadow-sm`
-                      : 'border-slate-200/80 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50'
-                  }`}
-                >
-                  <span className={`h-2 w-2 rounded-full ${style.dot}`} />
-                  {st}
-                  {leadStatus === 'all' && leads.length > 0 && (
-                    <span className="text-[10px] font-bold text-slate-400 tabular-nums">
-                      {cnt}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="flex items-center gap-2 text-[11px] font-medium text-slate-400">
-            <span className="inline-flex items-center gap-1">
-              <span className="h-2 w-2 rounded-full bg-blue-500" />
-              {statusCountsOnPage.googleCount} Google Ads
-            </span>
-            <span>•</span>
-            <span className="inline-flex items-center gap-1">
-              <span className="h-2 w-2 rounded-full bg-emerald-500" />
-              {statusCountsOnPage.webCount} Website
-            </span>
-          </div>
-        </div>
-
-        {/* Search & Filters */}
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="relative w-full sm:max-w-sm">
-            <IconSearch className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search phone number, remark, caller..."
-              className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2 pl-9 pr-8 text-xs font-medium text-slate-900 placeholder:text-slate-400 transition focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/15"
-            />
-            {search && (
-              <button
-                type="button"
-                onClick={() => setSearch('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-0.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-600"
-                aria-label="Clear search"
-              >
-                <IconClose className="h-3.5 w-3.5" />
-              </button>
-            )}
-          </div>
-
-          <select
-            value={leadStatus}
-            onChange={(e) => {
-              setLeadStatus(e.target.value);
-              setPage(1);
-            }}
-            className="rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs font-semibold text-slate-700 transition focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/15"
-          >
-            <option value="all">All Statuses</option>
-            {ALL_LEAD_STATUSES.map((st) => (
-              <option key={st} value={st}>
-                {st}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={leadSource}
-            onChange={(e) => {
-              setLeadSource(e.target.value);
-              setPage(1);
-            }}
-            className="rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs font-semibold text-slate-700 transition focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/15"
-          >
-            <option value="all">All Lead Sources</option>
-            <option value="google_lead_form">Google Ads (Calls &amp; Forms)</option>
-            <option value="website_form">Dealership Website Form</option>
-          </select>
-
-          <select
-            value={campaignFilter}
-            onChange={(e) => {
-              setCampaignFilter(e.target.value);
-              setPage(1);
-            }}
-            className="max-w-xs rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs font-semibold text-slate-700 transition focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/15"
-          >
-            <option value="all">All Campaigns</option>
-            {campaignsList.map((c) => (
-              <option key={`${c.accountId}-${c.campaignId}`} value={c.campaignId}>
-                {c.campaignName}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
-
       {error && (
         <div className="flex items-center gap-2.5 rounded-2xl border border-rose-200 bg-rose-50/90 px-4 py-3 text-xs font-medium text-rose-800">
           <IconAlertTriangle className="h-4 w-4 shrink-0 text-rose-600" />
@@ -859,10 +620,10 @@ export default function GoogleAdsLeadsPage() {
                       <IconLeads className="h-5 w-5" />
                     </div>
                     <div className="mt-3 text-sm font-semibold text-slate-700">
-                      No lead records match your filters
+                      No lead records found
                     </div>
                     <p className="mt-1 text-xs text-slate-400">
-                      Try clearing the status or search filter, or widen the date range above.
+                      New Google Ads calls and form submissions appear here automatically.
                     </p>
                   </td>
                 </tr>

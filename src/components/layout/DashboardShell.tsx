@@ -8,7 +8,6 @@ import {
   IconAccounts,
   IconAlertTriangle,
   IconBuilding,
-  IconCalendar,
   IconCampaigns,
   IconCheckCircle,
   IconClose,
@@ -21,7 +20,6 @@ import {
   IconShieldUsers,
   IconSparkles,
 } from '@/components/ui/Icons';
-import type { DateRangePreset } from '@/types/ads';
 
 const NAV_ITEMS = [
   {
@@ -61,16 +59,6 @@ const NAV_ITEMS = [
   },
 ] as const;
 
-const DATE_PRESETS: Array<{ value: DateRangePreset; label: string; shortLabel: string }> = [
-  { value: 'today', label: 'Today', shortLabel: 'Today' },
-  { value: 'this_week', label: 'This Week', shortLabel: 'Week' },
-  { value: 'this_month', label: 'This Month', shortLabel: 'This Mo' },
-  { value: 'last_month', label: 'Last Month', shortLabel: 'Last Mo' },
-  { value: 'yesterday', label: 'Yesterday', shortLabel: 'Yest.' },
-  { value: 'last_30_days', label: 'Last 30 Days', shortLabel: '30D' },
-  { value: 'custom', label: 'Custom Range', shortLabel: 'Custom' },
-];
-
 function getInitials(name: string): string {
   const parts = (name || 'U').trim().split(/\s+/);
   if (parts.length >= 2) {
@@ -92,12 +80,6 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
     setSelectedDealerId,
     selectedAccountId,
     setSelectedAccountId,
-    datePreset,
-    setDatePreset,
-    customStartDate,
-    setCustomStartDate,
-    customEndDate,
-    setCustomEndDate,
     syncing,
     syncNotice,
     clearSyncNotice,
@@ -363,48 +345,8 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
               )}
             </div>
 
-            {/* Right: Segmented Date Range Bar + Sync Trigger */}
+            {/* Right: Live Sync Status */}
             <div className="flex flex-wrap items-center gap-2.5">
-              <div className="inline-flex flex-wrap items-center rounded-xl border border-slate-200/90 bg-slate-100/80 p-1">
-                {DATE_PRESETS.map((p) => {
-                  const active = datePreset === p.value;
-                  return (
-                    <button
-                      key={p.value}
-                      type="button"
-                      onClick={() => setDatePreset(p.value)}
-                      className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
-                        active
-                          ? 'bg-white text-slate-900 shadow-sm ring-1 ring-slate-900/5'
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      <span className="hidden xl:inline">{p.label}</span>
-                      <span className="xl:hidden">{p.shortLabel}</span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {datePreset === 'custom' && (
-                <div className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1 shadow-sm">
-                  <IconCalendar className="h-3.5 w-3.5 text-slate-400" />
-                  <input
-                    type="date"
-                    value={customStartDate}
-                    onChange={(e) => setCustomStartDate(e.target.value)}
-                    className="bg-transparent text-xs font-medium text-slate-800 focus:outline-none"
-                  />
-                  <span className="text-xs text-slate-400">→</span>
-                  <input
-                    type="date"
-                    value={customEndDate}
-                    onChange={(e) => setCustomEndDate(e.target.value)}
-                    className="bg-transparent text-xs font-medium text-slate-800 focus:outline-none"
-                  />
-                </div>
-              )}
-
               <div
                 title="Daily campaigns, spend, and leads update automatically in the background via Google Ads API v26"
                 className="inline-flex h-9 items-center gap-2 rounded-xl border border-emerald-200/80 bg-emerald-50/70 px-3 text-xs font-bold text-emerald-800"

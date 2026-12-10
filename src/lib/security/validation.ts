@@ -171,6 +171,19 @@ export function validateEmailAddress(email: string | null): string | null {
   return normalized;
 }
 
+export function validateUsername(username: string | null): string | null {
+  if (!username) return null;
+  const normalized = username.trim().toLowerCase();
+  if (!/^[a-z0-9._@-]{2,100}$/.test(normalized)) {
+    throw new ApiError(
+      400,
+      'VALIDATION_ERROR',
+      'Username must be 2–100 characters (letters, numbers, dots, underscores, or hyphens, with no spaces).'
+    );
+  }
+  return normalized;
+}
+
 export function normalizePhoneNumber(phone: string | null): string | null {
   if (!phone) return null;
   const cleaned = phone.replace(/[^\d+]/g, '').trim();

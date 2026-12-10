@@ -16,6 +16,46 @@ export const SESSION_COOKIE_NAME = 'ads_analytics_session';
 export const OAUTH_CSRF_COOKIE_NAME = 'google_ads_oauth_csrf';
 const SESSION_TTL_DAYS = 7;
 
+declare global {
+  // eslint-disable-next-line no-var
+  var __adsUsernamesMigrated: boolean | undefined;
+}
+
+/**
+ * Converts legacy email-style user identifiers (e.g. "mainstreet@ipopi.com")
+ * in `users.email` into clean plain usernames (e.g. "mainstreet") idempotently.
+ */
+export async function ensureUsernameLoginsMigrated(): Promise<void> {
+  if (globalThis.__adsUsernamesMigrated) return;
+  try {
+    const legacyRows = await queryRows<RowDataPacket>(
+      `SELECT id, email FROM users WHERE email LIKE '%@%' ORDER BY id ASC`
+    );
+    for (const row of legacyRows) {
+      const uid = Number(row.id);
+      const raw = String(row.email || '').trim().toLowerCase();
+      const prefix = raw
+        .split('@')[0]
+        .replace(/[^a-z0-9._-]/g, '')
+        .slice(0, 100);
+      if (prefix.length < 2) continue;
+
+      const conflict = await queryOne<RowDataPacket>(
+        `SELECT id FROM users WHERE LOWER(email) = ? AND id <> ? LIMIT 1`,
+        [prefix, uid]
+      );
+      const nextUsername = conflict ? `${prefix}${uid}` : prefix;
+      await executeStatement(`UPDATE users SET email = ? WHERE id = ?`, [
+        nextUsername,
+        uid,
+      ]);
+    }
+    globalThis.__adsUsernamesMigrated = true;
+  } catch {
+    // Non-fatal: login query still supports matching both full value and @-prefix
+  }
+}
+
 interface SessionJoinRow extends RowDataPacket {
   user_id: number;
   email: string;
@@ -74,6 +114,7 @@ export async function getCurrentUser(): Promise<AuthenticatedUser | null> {
   try {
     ensureServerEnvLoaded();
     await ensureDatabaseBootstrapped();
+    await ensureUsernameLoginsMigrated();
 
     const cookieStore = await cookies();
     const rawToken = cookieStore.get(SESSION_COOKIE_NAME)?.value;

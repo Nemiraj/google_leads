@@ -6,13 +6,16 @@ import {
   queryRows,
   withTransaction,
 } from '@/lib/db';
-import { requireAuth } from '@/lib/security/auth';
+import {
+  ensureUsernameLoginsMigrated,
+  requireAuth,
+} from '@/lib/security/auth';
 import { hashPassword } from '@/lib/security/encryption';
 import {
   ApiError,
   handleApiError,
   sanitizeText,
-  validateEmailAddress,
+  validateUsername,
 } from '@/lib/security/validation';
 import type { UserRole } from '@/types/ads';
 
@@ -30,6 +33,7 @@ const ALLOWED_ROLES: UserRole[] = [
 export async function GET() {
   try {
     await requireAuth({ roles: ['super_admin'] });
+    await ensureUsernameLoginsMigrated();
 
     const userRows = await queryRows<RowDataPacket>(
       `SELECT id, email, full_name, role, is_active, last_login_at, created_at
@@ -90,7 +94,9 @@ export async function GET() {
 export async function POST(request: NextRequest) {
   try {
     await requireAuth({ roles: ['super_admin'] });
+    await ensureUsernameLoginsMigrated();
     const body = (await request.json()) as {
+      username?: string;
       email?: string;
       fullName?: string;
       password?: string;
@@ -98,7 +104,11 @@ export async function POST(request: NextRequest) {
       dealerIds?: number[];
     };
 
-    const email = validateEmailAddress(body.email ?? null);
+    const rawUsername = (body.username ?? body.email ?? '').trim();
+    const cleanInput = rawUsername.includes('@')
+      ? rawUsername.split('@')[0]
+      : rawUsername;
+    const username = validateUsername(cleanInput || null);
     const fullName = sanitizeText(body.fullName, 191);
     const password = typeof body.password === 'string' ? body.password : '';
     const role: UserRole =
@@ -106,11 +116,11 @@ export async function POST(request: NextRequest) {
         ? body.role
         : 'dealer_admin';
 
-    if (!email || !fullName) {
+    if (!username || !fullName) {
       throw new ApiError(
         400,
         'VALIDATION_ERROR',
-        'Email address and full name are required.'
+        'Username and display name are required.'
       );
     }
 
@@ -141,14 +151,14 @@ export async function POST(request: NextRequest) {
     }
 
     const existing = await queryOne<RowDataPacket>(
-      `SELECT id FROM users WHERE email = ? LIMIT 1`,
-      [email]
+      `SELECT id FROM users WHERE LOWER(email) = ? LIMIT 1`,
+      [username]
     );
     if (existing) {
       throw new ApiError(
         409,
-        'EMAIL_EXISTS',
-        `A user with email "${email}" already exists.`
+        'USERNAME_EXISTS',
+        `A user with username "${username}" already exists.`
       );
     }
 
@@ -158,7 +168,7 @@ export async function POST(request: NextRequest) {
       const ins = await executeStatement(
         `INSERT INTO users (email, full_name, password_hash, role, is_active)
          VALUES (?, ?, ?, ?, 1)`,
-        [email, fullName, passwordHash, role],
+        [username, fullName, passwordHash, role],
         conn
       );
       const uid = Number(ins.insertId);
@@ -180,7 +190,7 @@ export async function POST(request: NextRequest) {
       {
         success: true,
         userId: newUserId,
-        message: `Created login "${email}" successfully.`,
+        message: `Created username "${username}" successfully.`,
       },
       { status: 201 }
     );

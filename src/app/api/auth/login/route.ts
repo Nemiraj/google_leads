@@ -4,13 +4,14 @@ import { ensureDatabaseBootstrapped } from '@/lib/bootstrap';
 import { queryOne } from '@/lib/db';
 import {
   createUserSession,
+  ensureUsernameLoginsMigrated,
   SESSION_COOKIE_NAME,
 } from '@/lib/security/auth';
 import { verifyPassword } from '@/lib/security/encryption';
 import {
   ApiError,
   handleApiError,
-  validateEmailAddress,
+  validateUsername,
 } from '@/lib/security/validation';
 
 interface UserLoginRow extends RowDataPacket {
@@ -27,36 +28,44 @@ export const maxDuration = 60;
 export async function POST(request: NextRequest) {
   try {
     await ensureDatabaseBootstrapped();
+    await ensureUsernameLoginsMigrated();
 
     const body = (await request.json()) as {
+      username?: string;
       email?: string;
       password?: string;
     };
 
-    const email = validateEmailAddress(body.email ?? null);
+    const rawIdentifier = body.username ?? body.email ?? null;
+    const username = validateUsername(rawIdentifier);
     const password = typeof body.password === 'string' ? body.password : '';
 
-    if (!email || !password) {
+    if (!username || !password) {
       throw new ApiError(
         400,
         'VALIDATION_ERROR',
-        'Email and password are required.'
+        'Username and password are required.'
       );
     }
+
+    const prefixLookup = username.includes('@')
+      ? username.split('@')[0]
+      : username;
 
     const user = await queryOne<UserLoginRow>(
       `SELECT id, email, full_name, password_hash, role, is_active
        FROM users
-       WHERE email = ?
+       WHERE LOWER(email) = ? OR LOWER(SUBSTRING_INDEX(email, '@', 1)) = ?
+       ORDER BY (LOWER(email) = ?) DESC
        LIMIT 1`,
-      [email]
+      [username, prefixLookup, username]
     );
 
     if (!user || !user.is_active) {
       throw new ApiError(
         401,
         'INVALID_CREDENTIALS',
-        'Invalid email address or password.'
+        'Invalid username or password.'
       );
     }
 
@@ -65,7 +74,7 @@ export async function POST(request: NextRequest) {
       throw new ApiError(
         401,
         'INVALID_CREDENTIALS',
-        'Invalid email address or password.'
+        'Invalid username or password.'
       );
     }
 

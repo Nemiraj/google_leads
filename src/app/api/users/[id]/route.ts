@@ -12,6 +12,7 @@ import {
   handleApiError,
   parsePositiveInt,
   sanitizeText,
+  validateUsername,
 } from '@/lib/security/validation';
 import type { UserRole } from '@/types/ads';
 
@@ -44,6 +45,8 @@ export async function PATCH(
     }
 
     const body = (await request.json()) as {
+      username?: string;
+      email?: string;
       fullName?: string;
       password?: string;
       role?: UserRole;
@@ -78,6 +81,34 @@ export async function PATCH(
 
     const updates: string[] = [];
     const params: unknown[] = [];
+
+    const incomingUsername = body.username ?? body.email;
+    if (incomingUsername !== undefined) {
+      const cleaned = incomingUsername.trim().includes('@')
+        ? incomingUsername.trim().split('@')[0]
+        : incomingUsername.trim();
+      const nextUsername = validateUsername(cleaned || null);
+      if (!nextUsername) {
+        throw new ApiError(
+          400,
+          'VALIDATION_ERROR',
+          'Username cannot be empty.'
+        );
+      }
+      const dup = await queryOne<RowDataPacket>(
+        `SELECT id FROM users WHERE LOWER(email) = ? AND id <> ? LIMIT 1`,
+        [nextUsername, targetUserId]
+      );
+      if (dup) {
+        throw new ApiError(
+          409,
+          'USERNAME_EXISTS',
+          `Username "${nextUsername}" is already taken.`
+        );
+      }
+      updates.push('email = ?');
+      params.push(nextUsername);
+    }
 
     if (body.fullName !== undefined) {
       const cleanName = sanitizeText(body.fullName, 191);

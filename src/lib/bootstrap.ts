@@ -17,15 +17,15 @@ declare global {
 
 function buildSlugEmail(accountName: string, customerId: string): string {
   const lower = accountName.toLowerCase();
-  if (lower.includes('main street')) return 'mainstreet@ipopi.com';
-  if (lower.includes('care dental')) return 'caredental@ipopi.com';
-  if (lower.includes('park row')) return 'parkrow@ipopi.com';
-  if (lower.includes('bright white')) return 'brightwhite@ipopi.com';
-  if (lower.includes('bryan')) return 'bryan@ipopi.com';
-  if (lower.includes('bliss')) return 'bliss@ipopi.com';
+  if (lower.includes('main street')) return 'mainstreet';
+  if (lower.includes('care dental')) return 'caredental';
+  if (lower.includes('park row')) return 'parkrow';
+  if (lower.includes('bright white')) return 'brightwhite';
+  if (lower.includes('bryan')) return 'bryan';
+  if (lower.includes('bliss')) return 'bliss';
 
   const clean = lower.replace(/[^a-z0-9]+/g, '').slice(0, 18);
-  return `${clean || `dealer${customerId.slice(-4)}`}@ipopi.com`;
+  return clean || `dealer${customerId.slice(-4)}`;
 }
 
 /**
@@ -147,11 +147,14 @@ export async function ensureDatabaseBootstrapped(): Promise<void> {
           }
 
           // 1. Ensure initial Super Admin user exists
-          const adminEmail = (
-            process.env.INITIAL_ADMIN_EMAIL || 'ipopidental@gmail.com'
+          const rawAdminIdent = (
+            process.env.INITIAL_ADMIN_EMAIL || 'ipopidental'
           )
             .trim()
             .toLowerCase();
+          const adminEmail = rawAdminIdent.includes('@')
+            ? rawAdminIdent.split('@')[0]
+            : rawAdminIdent;
           const adminPassword =
             process.env.INITIAL_ADMIN_PASSWORD || 'IpopiAdsAdmin!2026';
           const adminName = (
