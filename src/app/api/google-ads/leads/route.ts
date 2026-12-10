@@ -4,6 +4,10 @@ import { executeStatement, queryOne, queryRows } from '@/lib/db';
 import { resolveDateRange, toMySqlDateTime } from '@/lib/dates';
 import { buildCsvDocument } from '@/lib/format';
 import {
+  ensureLeadRemarksSchema,
+  LEAD_CRM_STATUSES,
+} from '@/lib/google-ads/lead-remarks-schema';
+import {
   buildDealerAccessFilter,
   canAccessDealer,
   getCurrentUser,
@@ -22,13 +26,7 @@ import {
 } from '@/lib/security/validation';
 import type { GoogleAdsLeadRow, LeadSource, LeadStatus } from '@/types/ads';
 
-const VALID_LEAD_STATUSES: LeadStatus[] = [
-  'New',
-  'Contacted',
-  'Qualified',
-  'Converted',
-  'Lost',
-];
+const VALID_LEAD_STATUSES: LeadStatus[] = LEAD_CRM_STATUSES;
 
 function mapLeadRow(r: RowDataPacket): GoogleAdsLeadRow {
   let parsedCustom: Record<string, string> | null = null;
@@ -68,6 +66,19 @@ function mapLeadRow(r: RowDataPacket): GoogleAdsLeadRow {
     consentGranted: Boolean(r.consent_granted),
     adTrackingConsent: Boolean(r.ad_tracking_consent),
     notes: r.notes ? String(r.notes) : null,
+    lastRemark: r.last_remark ? String(r.last_remark) : null,
+    isNewPatient:
+      r.is_new_patient === 'Yes' || r.is_new_patient === 'No'
+        ? r.is_new_patient
+        : null,
+    isScheduled:
+      r.is_scheduled === 'Yes' || r.is_scheduled === 'No'
+        ? r.is_scheduled
+        : null,
+    nextFollowUpDate: r.next_follow_up_date
+      ? String(r.next_follow_up_date).slice(0, 10)
+      : null,
+    remarkUpdatedAt: r.remark_updated_at ? String(r.remark_updated_at) : null,
     customFields: parsedCustom,
     submittedAt: String(r.submitted_at),
     createdAt: String(r.created_at),
@@ -82,6 +93,7 @@ function mapLeadRow(r: RowDataPacket): GoogleAdsLeadRow {
 export async function GET(request: NextRequest) {
   try {
     const user = await requireAuth();
+    await ensureLeadRemarksSchema();
     const sp = request.nextUrl.searchParams;
 
     const dealerId = parseOptionalPositiveInt(sp.get('dealerId'), 'dealerId');
@@ -168,10 +180,10 @@ export async function GET(request: NextRequest) {
 
     if (search) {
       whereClauses.push(
-        '(l.customer_name LIKE ? OR l.phone LIKE ? OR l.email LIKE ? OR l.vehicle LIKE ?)'
+        '(l.customer_name LIKE ? OR l.phone LIKE ? OR l.email LIKE ? OR l.vehicle LIKE ? OR l.last_remark LIKE ?)'
       );
       const likeTerm = `%${search}%`;
-      whereParams.push(likeTerm, likeTerm, likeTerm, likeTerm);
+      whereParams.push(likeTerm, likeTerm, likeTerm, likeTerm, likeTerm);
     }
 
     const whereSql = whereClauses.join(' AND ');
@@ -224,7 +236,12 @@ export async function GET(request: NextRequest) {
           'WBRAID',
           'Consent Granted',
           'Ad Tracking Consent',
-          'Submitted At (UTC)',
+          'New Patient',
+          'Scheduled',
+          'Last Remark',
+          'Next Follow-Up Date',
+          'Remark Updated At',
+          'Submitted At',
         ],
         leads.map((l) => [
           l.externalLeadId || l.id,
@@ -247,6 +264,11 @@ export async function GET(request: NextRequest) {
           l.wbraid || '',
           l.consentGranted ? 'Yes' : 'No',
           l.adTrackingConsent ? 'Yes' : 'No',
+          l.isNewPatient || '',
+          l.isScheduled || '',
+          l.lastRemark || '',
+          l.nextFollowUpDate || '',
+          l.remarkUpdatedAt || '',
           l.submittedAt,
         ])
       );
@@ -284,6 +306,7 @@ export async function GET(request: NextRequest) {
  */
 export async function POST(request: NextRequest) {
   try {
+    await ensureLeadRemarksSchema();
     const body = (await request.json()) as {
       dealerId?: number;
       accountId?: number | null;

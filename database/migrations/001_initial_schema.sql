@@ -203,13 +203,18 @@ CREATE TABLE IF NOT EXISTS google_ads_leads (
   campaign_source VARCHAR(191) NULL,
   landing_page VARCHAR(1024) NULL,
   lead_source ENUM('google_lead_form', 'website_form') NOT NULL,
-  lead_status ENUM('New', 'Contacted', 'Qualified', 'Converted', 'Lost') NOT NULL DEFAULT 'New',
+  lead_status VARCHAR(64) NOT NULL DEFAULT 'New',
   consent_granted TINYINT(1) NOT NULL DEFAULT 0,
   ad_tracking_consent TINYINT(1) NOT NULL DEFAULT 0,
   consent_timestamp DATETIME NULL,
   dedupe_fingerprint CHAR(64) NOT NULL,
   raw_custom_fields JSON NULL,
   notes TEXT NULL,
+  last_remark TEXT NULL,
+  is_new_patient VARCHAR(8) NULL,
+  is_scheduled VARCHAR(8) NULL,
+  next_follow_up_date DATE NULL,
+  remark_updated_at DATETIME NULL,
   submitted_at DATETIME NOT NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -224,6 +229,22 @@ CREATE TABLE IF NOT EXISTS google_ads_leads (
   KEY idx_ga_leads_name (customer_name),
   CONSTRAINT fk_ga_leads_account FOREIGN KEY (account_id) REFERENCES google_ads_accounts (id) ON DELETE SET NULL,
   CONSTRAINT fk_ga_leads_dealer FOREIGN KEY (dealer_id) REFERENCES dealers (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS google_ads_lead_remarks (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  lead_id BIGINT UNSIGNED NOT NULL,
+  user_id BIGINT UNSIGNED NULL,
+  author_name VARCHAR(191) NULL,
+  status_to VARCHAR(64) NOT NULL,
+  is_new_patient VARCHAR(8) NULL,
+  is_scheduled VARCHAR(8) NULL,
+  remark TEXT NOT NULL,
+  next_follow_up_date DATE NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_lead_remarks_lead_created (lead_id, created_at),
+  CONSTRAINT fk_lead_remarks_lead FOREIGN KEY (lead_id) REFERENCES google_ads_leads (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 5. google_ads_sync_logs

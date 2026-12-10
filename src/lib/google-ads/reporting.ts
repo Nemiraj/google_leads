@@ -5,6 +5,7 @@ import {
   getSpendingReferenceWindows,
   resolveDateRange,
 } from '@/lib/dates';
+import { ensureLeadRemarksSchema } from '@/lib/google-ads/lead-remarks-schema';
 import {
   buildDealerAccessFilter,
   canAccessDealer,
@@ -26,6 +27,7 @@ interface AccountMetaRow extends RowDataPacket {
   account_name: string;
   currency_code: string;
   timezone: string;
+  last_synced_at: string | null;
 }
 
 export interface ReportingFilterParams {
@@ -52,7 +54,7 @@ async function getScopedGoogleAccounts(
   }
 
   const rows = await queryRows<AccountMetaRow>(
-    `SELECT ga.id, ga.dealer_id, ga.account_name, ga.currency_code, ga.timezone
+    `SELECT ga.id, ga.dealer_id, ga.account_name, ga.currency_code, ga.timezone, ga.last_synced_at
      FROM google_ads_accounts ga
      WHERE ${dealerScope.sql}
        AND ga.is_manager_account = 0
@@ -75,11 +77,28 @@ async function getScopedGoogleAccounts(
 export async function getGoogleAdsSummaryReport(
   filters: ReportingFilterParams
 ): Promise<DashboardSummaryReport> {
+  await ensureLeadRemarksSchema();
+
   const accounts = await getScopedGoogleAccounts(
     filters.user,
     filters.dealerId,
     filters.accountId
   );
+
+  let latestRawSync: string | null = null;
+  for (const acct of accounts) {
+    if (acct.last_synced_at) {
+      const val = String(acct.last_synced_at).trim();
+      if (val && (!latestRawSync || val > latestRawSync)) {
+        latestRawSync = val;
+      }
+    }
+  }
+  const lastSyncedAt = latestRawSync
+    ? /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/.test(latestRawSync)
+      ? `${latestRawSync.replace(' ', 'T')}Z`
+      : latestRawSync
+    : null;
 
   const primaryTimezone = accounts[0]?.timezone || 'UTC';
   const currencies = Array.from(
@@ -112,11 +131,24 @@ export async function getGoogleAdsSummaryReport(
        COALESCE(SUM(dr.clicks), 0) AS clicks,
        COALESCE(SUM(dr.spend), 0) AS spend,
        COALESCE(SUM(dr.conversions), 0) AS conversions,
+       COALESCE(
+         SUM(
+           CASE
+             WHEN COALESCE(c.campaign_status, 'ENABLED') = 'ENABLED'
+             THEN dr.conversions
+             ELSE 0
+           END
+         ),
+         0
+       ) AS active_conversions,
        COALESCE(SUM(dr.conversion_value), 0) AS conversion_value
      FROM google_ads_accounts ga
      LEFT JOIN google_ads_daily_reports dr
        ON dr.account_id = ga.id
        AND dr.report_date BETWEEN ? AND ?
+     LEFT JOIN google_ads_campaigns c
+       ON c.account_id = dr.account_id
+       AND c.campaign_id = dr.campaign_id
      WHERE ${dealerScope.sql}
        AND ga.is_manager_account = 0
        ${acctSql}
@@ -138,10 +170,83 @@ export async function getGoogleAdsSummaryReport(
     `SELECT
        COALESCE(ga.currency_code, d.currency_code, 'USD') AS currency_code,
        l.lead_source,
-       COUNT(*) AS lead_count
+       COUNT(*) AS lead_count,
+       COALESCE(
+         SUM(
+           CASE
+             WHEN UPPER(TRIM(COALESCE(NULLIF(TRIM(lr.is_new_patient), ''), NULLIF(TRIM(l.is_new_patient), ''), ''))) = 'YES'
+             THEN 1 ELSE 0
+           END
+         ),
+         0
+       ) AS new_patients_yes,
+       COALESCE(
+         SUM(
+           CASE
+             WHEN UPPER(TRIM(COALESCE(NULLIF(TRIM(lr.is_new_patient), ''), NULLIF(TRIM(l.is_new_patient), ''), ''))) = 'NO'
+             THEN 1 ELSE 0
+           END
+         ),
+         0
+       ) AS old_patients_no,
+       COALESCE(
+         SUM(
+           CASE
+             WHEN UPPER(TRIM(COALESCE(NULLIF(TRIM(lr.is_new_patient), ''), NULLIF(TRIM(l.is_new_patient), ''), ''))) NOT IN ('YES', 'NO')
+             THEN 1 ELSE 0
+           END
+         ),
+         0
+       ) AS patient_pending,
+       COALESCE(
+         SUM(
+           CASE
+             WHEN UPPER(TRIM(COALESCE(NULLIF(TRIM(lr.is_scheduled), ''), NULLIF(TRIM(l.is_scheduled), ''), ''))) = 'YES'
+             THEN 1 ELSE 0
+           END
+         ),
+         0
+       ) AS scheduled_yes,
+       COALESCE(
+         SUM(
+           CASE
+             WHEN UPPER(TRIM(COALESCE(NULLIF(TRIM(lr.is_scheduled), ''), NULLIF(TRIM(l.is_scheduled), ''), ''))) = 'NO'
+             THEN 1 ELSE 0
+           END
+         ),
+         0
+       ) AS not_scheduled_no,
+       COALESCE(
+         SUM(
+           CASE
+             WHEN UPPER(TRIM(COALESCE(NULLIF(TRIM(lr.is_scheduled), ''), NULLIF(TRIM(l.is_scheduled), ''), ''))) NOT IN ('YES', 'NO')
+             THEN 1 ELSE 0
+           END
+         ),
+         0
+       ) AS scheduled_pending,
+       COALESCE(
+         SUM(
+           CASE
+             WHEN UPPER(TRIM(COALESCE(NULLIF(TRIM(lr.is_new_patient), ''), NULLIF(TRIM(l.is_new_patient), ''), ''))) NOT IN ('YES', 'NO')
+              AND UPPER(TRIM(COALESCE(NULLIF(TRIM(lr.is_scheduled), ''), NULLIF(TRIM(l.is_scheduled), ''), ''))) NOT IN ('YES', 'NO')
+             THEN 1 ELSE 0
+           END
+         ),
+         0
+       ) AS pending_not_updated
      FROM google_ads_leads l
      INNER JOIN dealers d ON d.id = l.dealer_id
      LEFT JOIN google_ads_accounts ga ON ga.id = l.account_id
+     LEFT JOIN (
+       SELECT r1.lead_id, r1.is_new_patient, r1.is_scheduled
+       FROM google_ads_lead_remarks r1
+       INNER JOIN (
+         SELECT lead_id, MAX(id) AS max_id
+         FROM google_ads_lead_remarks
+         GROUP BY lead_id
+       ) rmax ON rmax.max_id = r1.id
+     ) lr ON lr.lead_id = l.id
      WHERE ${leadDealerScope.sql}
        AND DATE(l.submitted_at) BETWEEN ? AND ?
        ${filters.accountId !== undefined ? 'AND l.account_id = ?' : ''}
@@ -157,10 +262,19 @@ export async function getGoogleAdsSummaryReport(
   let totalImpressions = 0;
   let totalClicks = 0;
   let totalConversions = 0;
+  let activeCampaignConversions = 0;
   let totalSpendPrimary = 0;
   let totalConvValuePrimary = 0;
   let googleFormLeads = 0;
   let websiteLeads = 0;
+
+  let newPatientsYes = 0;
+  let oldPatientsNo = 0;
+  let patientPending = 0;
+  let scheduledYes = 0;
+  let notScheduledNo = 0;
+  let scheduledPending = 0;
+  let pendingNotUpdated = 0;
 
   const leadsByCurrency = new Map<string, number>();
   for (const lr of leadRows) {
@@ -169,9 +283,23 @@ export async function getGoogleAdsSummaryReport(
     leadsByCurrency.set(curr, (leadsByCurrency.get(curr) || 0) + cnt);
     if (lr.lead_source === 'google_lead_form') googleFormLeads += cnt;
     else websiteLeads += cnt;
+
+    newPatientsYes += Number(lr.new_patients_yes || 0);
+    oldPatientsNo += Number(lr.old_patients_no || 0);
+    patientPending += Number(lr.patient_pending || 0);
+    scheduledYes += Number(lr.scheduled_yes || 0);
+    notScheduledNo += Number(lr.not_scheduled_no || 0);
+    scheduledPending += Number(lr.scheduled_pending || 0);
+    pendingNotUpdated += Number(lr.pending_not_updated || 0);
   }
 
   const totalLeads = googleFormLeads + websiteLeads;
+  const qualifiedLeads = scheduledYes;
+  const qualificationPercentage =
+    totalLeads > 0
+      ? Number(((qualifiedLeads / totalLeads) * 100).toFixed(2))
+      : 0;
+
   const currencyBreakdowns: CurrencyMetricBreakdown[] = [];
 
   for (const row of metricRows) {
@@ -180,12 +308,14 @@ export async function getGoogleAdsSummaryReport(
     const clicks = Number(row.clicks || 0);
     const spend = Number(row.spend || 0);
     const conversions = Number(row.conversions || 0);
+    const activeConversions = Number(row.active_conversions || 0);
     const conversionValue = Number(row.conversion_value || 0);
     const currLeads = leadsByCurrency.get(curr) || 0;
 
     totalImpressions += impressions;
     totalClicks += clicks;
     totalConversions += conversions;
+    activeCampaignConversions += activeConversions;
 
     if (!isMultiCurrency || curr === primaryCurrency) {
       totalSpendPrimary += spend;
@@ -218,6 +348,7 @@ export async function getGoogleAdsSummaryReport(
 
   return {
     dateRange,
+    lastSyncedAt,
     primaryCurrency,
     isMultiCurrency,
     currencyBreakdowns,
@@ -231,6 +362,7 @@ export async function getGoogleAdsSummaryReport(
         : currencyBreakdowns.find((b) => b.currencyCode === primaryCurrency)
             ?.averageCpc ?? 0,
     totalConversions: Number(totalConversions.toFixed(2)),
+    activeCampaignConversions: Number(activeCampaignConversions.toFixed(2)),
     conversionRate,
     costPerConversion:
       totalConversions > 0 && !isMultiCurrency
@@ -245,6 +377,17 @@ export async function getGoogleAdsSummaryReport(
       primaryLeads > 0
         ? Number((totalSpendPrimary / primaryLeads).toFixed(2))
         : 0,
+    qualifiedLeads,
+    qualificationPercentage,
+    leadStatusOverview: {
+      newPatientsYes,
+      oldPatientsNo,
+      patientPending,
+      scheduledYes,
+      notScheduledNo,
+      scheduledPending,
+      pendingNotUpdated,
+    },
   };
 }
 

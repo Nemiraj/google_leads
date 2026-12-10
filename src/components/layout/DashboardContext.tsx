@@ -60,7 +60,7 @@ export function DashboardProvider({
   const [accounts, setAccounts] = useState<GoogleAdsAccountPublic[]>([]);
   const [selectedDealerId, setSelectedDealerIdState] = useState<string>('all');
   const [selectedAccountId, setSelectedAccountId] = useState<string>('all');
-  const [datePreset, setDatePreset] = useState<DateRangePreset>('last_30_days');
+  const [datePreset, setDatePreset] = useState<DateRangePreset>('this_month');
   const [customStartDate, setCustomStartDate] = useState<string>(
     dayjs().subtract(29, 'day').format('YYYY-MM-DD')
   );

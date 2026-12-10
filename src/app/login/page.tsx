@@ -10,7 +10,6 @@ import {
   IconGoogle,
   IconLock,
   IconMail,
-  IconMeta,
   IconShieldUsers,
   IconSparkles,
 } from '@/components/ui/Icons';
@@ -89,7 +88,7 @@ export default function LoginPage() {
               AdPulse <span className="text-blue-400">Intelligence</span>
             </div>
             <div className="text-xs font-medium text-slate-400">
-              Multi-Account Advertising &amp; Lead Cloud
+              Google Ads &amp; Lead CRM Cloud
             </div>
           </div>
         </div>
@@ -106,7 +105,7 @@ export default function LoginPage() {
           </h1>
 
           <p className="text-base leading-relaxed text-slate-300/90">
-            Monitor real-time Google Ads &amp; Meta expenditure, track verified call and website leads, and deliver isolated white-labeled portals for every clinic or dealership.
+            Monitor real-time Google Ads expenditure, track verified call and website leads, and deliver isolated white-labeled portals for every clinic or dealership.
           </p>
 
           {/* Feature Pillars */}
@@ -134,16 +133,16 @@ export default function LoginPage() {
                 </div>
                 <div>
                   <div className="text-xs font-bold text-white">
-                    Google Ads + Meta Unified Telemetry
+                    Google Ads &amp; Leads Telemetry
                   </div>
                   <div className="text-[11px] text-slate-400">
-                    AES-256-GCM Encrypted OAuth 2.0
+                    Google Ads API v26 · MySQL Lead CRM
                   </div>
                 </div>
               </div>
-              <div className="flex items-center gap-1.5 rounded-lg bg-purple-500/15 px-2.5 py-1 text-[11px] font-semibold text-purple-300 ring-1 ring-purple-400/20">
-                <IconMeta className="h-3.5 w-3.5" />
-                Cross-Platform Ready
+              <div className="flex items-center gap-1.5 rounded-lg bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-300 ring-1 ring-emerald-400/20">
+                <IconCheckCircle className="h-3.5 w-3.5" />
+                Google Leads Live
               </div>
             </div>
           </div>
@@ -169,7 +168,7 @@ export default function LoginPage() {
                 AdPulse Intelligence
               </div>
               <div className="text-xs text-slate-500">
-                Advertising &amp; Lead Analytics
+                Google Ads &amp; Lead CRM
               </div>
             </div>
           </div>

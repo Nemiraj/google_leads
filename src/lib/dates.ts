@@ -48,6 +48,7 @@ export function resolveDateRange(options: {
   const validPresets: DateRangePreset[] = [
     'today',
     'yesterday',
+    'this_week',
     'last_7_days',
     'last_30_days',
     'this_month',
@@ -59,7 +60,7 @@ export function resolveDateRange(options: {
     ? (options.preset as DateRangePreset)
     : options.startDate && options.endDate
       ? 'custom'
-      : 'last_30_days';
+      : 'this_month';
 
   if (requestedPreset === 'custom') {
     if (!isValidIsoDate(options.startDate) || !isValidIsoDate(options.endDate)) {
@@ -90,6 +91,14 @@ export function resolveDateRange(options: {
     case 'yesterday': {
       const d = nowInTz.subtract(1, 'day').format('YYYY-MM-DD');
       return { preset: 'yesterday', startDate: d, endDate: d, timezone: safeTz };
+    }
+    case 'this_week': {
+      return {
+        preset: 'this_week',
+        startDate: nowInTz.startOf('week').format('YYYY-MM-DD'),
+        endDate: nowInTz.format('YYYY-MM-DD'),
+        timezone: safeTz,
+      };
     }
     case 'last_7_days': {
       return {

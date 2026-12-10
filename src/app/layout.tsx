@@ -2,9 +2,9 @@ import type { Metadata } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'AdPulse Intelligence — Google Ads & Meta Ads Analytics Portal',
+  title: 'AdPulse Intelligence — Google Ads & Leads Portal',
   description:
-    'Enterprise multi-dealership Google Ads & Meta Ads campaign performance, expenditure analytics, and lead intelligence platform.',
+    'Enterprise multi-dealership Google Ads campaign performance, expenditure analytics, and lead CRM platform.',
 };
 
 export default function RootLayout({

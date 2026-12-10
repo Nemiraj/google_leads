@@ -1,20 +1,21 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import dayjs from 'dayjs';
+import utc from 'dayjs/plugin/utc';
 import { useDashboard } from '@/components/layout/DashboardContext';
 import {
   IconAlertTriangle,
   IconBuilding,
+  IconCalendar,
   IconCheckCircle,
   IconChevronLeft,
   IconChevronRight,
   IconClock,
   IconClose,
   IconDownload,
-  IconGoogle,
   IconKey,
   IconLeads,
-  IconMail,
   IconPhoneCall,
   IconPlus,
   IconSearch,
@@ -23,70 +24,205 @@ import { formatNumber } from '@/lib/format';
 import type {
   CampaignPerformanceRow,
   GoogleAdsLeadRow,
+  LeadRemarkRow,
   LeadStatus,
 } from '@/types/ads';
 
-const LEAD_STATUSES: LeadStatus[] = [
+dayjs.extend(utc);
+
+const ALL_LEAD_STATUSES: LeadStatus[] = [
   'New',
+  'RNR',
+  'Follow Up',
+  'Interested',
+  'Appointment Booked',
   'Contacted',
   'Qualified',
   'Converted',
+  'Out of Service',
+  'Switched Off',
+  'Busy',
+  'Not Interested',
+  'Wrong Number',
   'Lost',
 ];
 
-const STATUS_STYLE_MAP: Record<
-  LeadStatus,
-  { pill: string; select: string; dot: string }
-> = {
-  New: {
-    pill: 'border-blue-200 bg-blue-50 text-blue-700',
-    select: 'border-blue-200 bg-blue-50/90 text-blue-800 focus:border-blue-500',
-    dot: 'bg-blue-500',
-  },
-  Contacted: {
-    pill: 'border-amber-200 bg-amber-50 text-amber-700',
-    select:
-      'border-amber-200 bg-amber-50/90 text-amber-800 focus:border-amber-500',
-    dot: 'bg-amber-500',
-  },
-  Qualified: {
-    pill: 'border-indigo-200 bg-indigo-50 text-indigo-700',
-    select:
-      'border-indigo-200 bg-indigo-50/90 text-indigo-800 focus:border-indigo-500',
-    dot: 'bg-indigo-500',
-  },
-  Converted: {
-    pill: 'border-emerald-200 bg-emerald-50 text-emerald-700',
-    select:
-      'border-emerald-200 bg-emerald-50/90 text-emerald-800 focus:border-emerald-500',
-    dot: 'bg-emerald-500',
-  },
-  Lost: {
-    pill: 'border-slate-200 bg-slate-100 text-slate-600',
-    select:
-      'border-slate-200 bg-slate-100/90 text-slate-700 focus:border-slate-400',
-    dot: 'bg-slate-400',
-  },
-};
+const QUICK_FILTER_STATUSES: LeadStatus[] = [
+  'New',
+  'RNR',
+  'Follow Up',
+  'Interested',
+  'Appointment Booked',
+  'Contacted',
+  'Qualified',
+  'Converted',
+  'Out of Service',
+  'Not Interested',
+];
 
-function getInitials(name: string | null | undefined): string {
-  const clean = (name || '').trim();
-  if (!clean) return 'CL';
-  const parts = clean.split(/\s+/).filter(Boolean);
-  if (parts.length >= 2) {
-    return `${parts[0][0] || ''}${parts[1][0] || ''}`.toUpperCase();
+function getStatusBadgeStyle(status: string): {
+  pill: string;
+  dot: string;
+} {
+  switch (status) {
+    case 'New':
+      return {
+        pill: 'border-blue-200 bg-blue-50 text-blue-700',
+        dot: 'bg-blue-500',
+      };
+    case 'RNR':
+    case 'Busy':
+      return {
+        pill: 'border-amber-200 bg-amber-50 text-amber-800',
+        dot: 'bg-amber-500',
+      };
+    case 'Follow Up':
+    case 'Contacted':
+      return {
+        pill: 'border-sky-200 bg-sky-50 text-sky-700',
+        dot: 'bg-sky-500',
+      };
+    case 'Interested':
+    case 'Qualified':
+      return {
+        pill: 'border-indigo-200 bg-indigo-50 text-indigo-700',
+        dot: 'bg-indigo-500',
+      };
+    case 'Appointment Booked':
+    case 'Converted':
+      return {
+        pill: 'border-emerald-200 bg-emerald-50 text-emerald-700',
+        dot: 'bg-emerald-500',
+      };
+    case 'Out of Service':
+    case 'Switched Off':
+    case 'Wrong Number':
+      return {
+        pill: 'border-rose-200 bg-rose-50 text-rose-700',
+        dot: 'bg-rose-500',
+      };
+    case 'Not Interested':
+    case 'Lost':
+    default:
+      return {
+        pill: 'border-slate-200 bg-slate-100 text-slate-600',
+        dot: 'bg-slate-400',
+      };
   }
-  return clean.slice(0, 2).toUpperCase();
 }
 
-function isCallExtensionLead(lead: GoogleAdsLeadRow): boolean {
-  return (
-    lead.leadSource === 'google_lead_form' &&
-    Boolean(
-      lead.leadFormName?.toLowerCase().includes('call') ||
-        lead.vehicle?.toLowerCase().includes('phone call')
-    )
-  );
+function parseCallDurationInfo(lead: GoogleAdsLeadRow): {
+  seconds: number | null;
+  isMissed: boolean;
+  label: string;
+  subLabel: string | null;
+} {
+  if (lead.leadSource === 'website_form') {
+    return {
+      seconds: null,
+      isMissed: false,
+      label: 'Web Form',
+      subLabel: null,
+    };
+  }
+
+  let sec: number | null = null;
+  const rawDur =
+    lead.customFields?.call_duration_seconds ||
+    lead.customFields?.['Call Duration (s)'];
+  if (rawDur !== undefined && rawDur !== null && rawDur !== '') {
+    const num = Number(String(rawDur).replace(/[^0-9.]/g, ''));
+    if (Number.isFinite(num)) sec = Math.round(num);
+  }
+
+  if (sec === null) {
+    const combined = `${lead.vehicle || ''} ${lead.notes || ''}`;
+    const match = combined.match(/\((\d+)s\b/i);
+    if (match) {
+      sec = Number(match[1]);
+    }
+  }
+
+  const missedCheck = `${lead.phone || ''} ${lead.customerName || ''} ${lead.vehicle || ''} ${lead.notes || ''}`.toLowerCase();
+  const isMissed =
+    missedCheck.includes('missed') || (sec !== null && sec === 0);
+
+  if (sec === null) {
+    return {
+      seconds: null,
+      isMissed,
+      label: isMissed ? '0 sec' : 'Lead Form',
+      subLabel: isMissed ? 'Missed' : null,
+    };
+  }
+
+  if (sec === 0 || isMissed) {
+    return {
+      seconds: 0,
+      isMissed: true,
+      label: '0 sec',
+      subLabel: 'Missed call',
+    };
+  }
+
+  if (sec >= 60) {
+    const mins = Math.floor(sec / 60);
+    const rem = sec % 60;
+    return {
+      seconds: sec,
+      isMissed: false,
+      label: `${sec} sec`,
+      subLabel: `${mins}m ${rem}s`,
+    };
+  }
+
+  return {
+    seconds: sec,
+    isMissed: false,
+    label: `${sec} sec`,
+    subLabel: null,
+  };
+}
+
+function formatLeadWallClockDate(submittedAt: string): {
+  dateText: string;
+  timeText: string;
+} {
+  // Submitted timestamps from Google Ads are stored in clinic local wall-clock YYYY-MM-DD HH:mm:ss
+  const clean = submittedAt.replace('T', ' ').replace('Z', '').trim();
+  const parsed = dayjs(clean);
+  if (!parsed.isValid()) {
+    return {
+      dateText: submittedAt.slice(0, 10),
+      timeText: submittedAt.slice(11, 16),
+    };
+  }
+  return {
+    dateText: parsed.format('DD MMM YYYY'),
+    timeText: parsed.format('hh:mm A'),
+  };
+}
+
+function formatRemarkUtcTimestamp(utcDateTime: string | null | undefined): string {
+  if (!utcDateTime) return '—';
+  const normalized = utcDateTime.endsWith('Z')
+    ? utcDateTime
+    : `${utcDateTime.replace(' ', 'T')}Z`;
+  const parsed = dayjs.utc(normalized).local();
+  if (!parsed.isValid()) return utcDateTime;
+  return parsed.format('DD MMM YYYY hh:mm:ss a');
+}
+
+function formatFollowUpBadgeDate(isoDate: string | null | undefined): string | null {
+  if (!isoDate) return null;
+  const parsed = dayjs(isoDate);
+  return parsed.isValid() ? parsed.format('DD MMM YYYY') : isoDate;
+}
+
+function isDialablePhone(phone: string | null | undefined): boolean {
+  if (!phone) return false;
+  const digits = phone.replace(/\D/g, '');
+  return digits.length >= 7 && !phone.toLowerCase().includes('call lead');
 }
 
 export default function GoogleAdsLeadsPage() {
@@ -126,12 +262,20 @@ export default function GoogleAdsLeadsPage() {
   const [error, setError] = useState<string | null>(null);
   const hasLoadedOnceRef = useRef(false);
 
-  const [selectedLead, setSelectedLead] = useState<GoogleAdsLeadRow | null>(
-    null
-  );
-  const [notesDraft, setNotesDraft] = useState('');
-  const [savingLeadId, setSavingLeadId] = useState<number | null>(null);
-  const [notesSavedToast, setNotesSavedToast] = useState(false);
+  // Inline Expandable Remarks Section state
+  const [expandedLeadId, setExpandedLeadId] = useState<number | null>(null);
+  const [remarksByLead, setRemarksByLead] = useState<
+    Record<number, LeadRemarkRow[]>
+  >({});
+  const [remarksLoadingId, setRemarksLoadingId] = useState<number | null>(null);
+  const [newPatientDraft, setNewPatientDraft] = useState<'Yes' | 'No' | ''>('');
+  const [scheduledDraft, setScheduledDraft] = useState<'Yes' | 'No' | ''>('');
+  const [remarkDraft, setRemarkDraft] = useState<string>('');
+  const [updatingRemark, setUpdatingRemark] = useState<boolean>(false);
+  const [remarkFeedback, setRemarkFeedback] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
 
   // Modals: New Website Lead + Website/Webhook Setup Guide
   const [showAddModal, setShowAddModal] = useState(false);
@@ -161,7 +305,6 @@ export default function GoogleAdsLeadsPage() {
     return () => clearTimeout(t);
   }, [search]);
 
-  // Load campaigns dropdown for campaign filtering
   useEffect(() => {
     async function fetchCampaignOptions() {
       try {
@@ -236,52 +379,129 @@ export default function GoogleAdsLeadsPage() {
     localReloadTick,
   ]);
 
-  async function handleStatusChange(leadId: number, newStatus: LeadStatus) {
-    setSavingLeadId(leadId);
+  async function toggleRemarksSection(lead: GoogleAdsLeadRow) {
+    if (expandedLeadId === lead.id) {
+      setExpandedLeadId(null);
+      setRemarkFeedback(null);
+      return;
+    }
+
+    setExpandedLeadId(lead.id);
+    setNewPatientDraft(lead.isNewPatient || '');
+    setScheduledDraft(lead.isScheduled || '');
+    setRemarkDraft('');
+    setRemarkFeedback(null);
+
+    setRemarksLoadingId(lead.id);
     try {
-      const res = await fetch(`/api/google-ads/leads/${leadId}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ leadStatus: newStatus }),
+      const res = await fetch(`/api/google-ads/leads/${lead.id}`, {
+        cache: 'no-store',
       });
       const json = await res.json();
       if (res.ok && json.success) {
-        setLeads((prev) =>
-          prev.map((l) =>
-            l.id === leadId ? { ...l, leadStatus: newStatus } : l
-          )
-        );
-        if (selectedLead?.id === leadId) {
-          setSelectedLead({ ...selectedLead, leadStatus: newStatus });
+        if (Array.isArray(json.remarks)) {
+          setRemarksByLead((prev) => ({
+            ...prev,
+            [lead.id]: json.remarks as LeadRemarkRow[],
+          }));
+        }
+        if (json.lead?.isNewPatient) {
+          setNewPatientDraft(json.lead.isNewPatient);
+        }
+        if (json.lead?.isScheduled) {
+          setScheduledDraft(json.lead.isScheduled);
         }
       }
+    } catch {
+      // Ignore history fetch errors
     } finally {
-      setSavingLeadId(null);
+      setRemarksLoadingId(null);
     }
   }
 
-  async function handleSaveNotes() {
-    if (!selectedLead) return;
-    setSavingLeadId(selectedLead.id);
-    setNotesSavedToast(false);
+  async function handleUpdateRemark(lead: GoogleAdsLeadRow) {
+    if (!remarkDraft.trim() && !newPatientDraft && !scheduledDraft) {
+      setRemarkFeedback({
+        type: 'error',
+        text: 'Please select Yes/No or enter a remark before clicking Update.',
+      });
+      return;
+    }
+
+    const derivedStatus: LeadStatus =
+      scheduledDraft === 'Yes'
+        ? 'Appointment Booked'
+        : scheduledDraft === 'No' && lead.leadStatus === 'New'
+          ? 'Contacted'
+          : lead.leadStatus;
+
+    setUpdatingRemark(true);
+    setRemarkFeedback(null);
     try {
-      const res = await fetch(`/api/google-ads/leads/${selectedLead.id}`, {
+      const res = await fetch(`/api/google-ads/leads/${lead.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ notes: notesDraft }),
+        body: JSON.stringify({
+          leadStatus: derivedStatus,
+          isNewPatient: newPatientDraft || null,
+          isScheduled: scheduledDraft || null,
+          remark: remarkDraft.trim(),
+        }),
       });
-      if (res.ok) {
-        setLeads((prev) =>
-          prev.map((l) =>
-            l.id === selectedLead.id ? { ...l, notes: notesDraft } : l
-          )
-        );
-        setSelectedLead({ ...selectedLead, notes: notesDraft });
-        setNotesSavedToast(true);
-        setTimeout(() => setNotesSavedToast(false), 2500);
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        setRemarkFeedback({
+          type: 'error',
+          text: json?.error?.message || 'Failed to update remark.',
+        });
+        return;
       }
+
+      if (Array.isArray(json.remarks)) {
+        setRemarksByLead((prev) => ({
+          ...prev,
+          [lead.id]: json.remarks as LeadRemarkRow[],
+        }));
+      }
+
+      const summary = json.leadSummary;
+      setLeads((prev) =>
+        prev.map((l) =>
+          l.id === lead.id
+            ? {
+                ...l,
+                leadStatus: summary?.leadStatus ?? derivedStatus,
+                isNewPatient:
+                  summary?.isNewPatient !== undefined
+                    ? summary.isNewPatient
+                    : newPatientDraft || null,
+                isScheduled:
+                  summary?.isScheduled !== undefined
+                    ? summary.isScheduled
+                    : scheduledDraft || null,
+                lastRemark:
+                  summary?.lastRemark ??
+                  (remarkDraft.trim() || l.lastRemark || null),
+                remarkUpdatedAt:
+                  summary?.remarkUpdatedAt ?? new Date().toISOString(),
+              }
+            : l
+        )
+      );
+
+      setRemarkDraft('');
+      setRemarkFeedback({
+        type: 'success',
+        text: 'Remark updated.',
+      });
+      setTimeout(() => setRemarkFeedback(null), 2500);
+    } catch {
+      setRemarkFeedback({
+        type: 'error',
+        text: 'Network error while updating remark.',
+      });
     } finally {
-      setSavingLeadId(null);
+      setUpdatingRemark(false);
     }
   }
 
@@ -353,13 +573,7 @@ export default function GoogleAdsLeadsPage() {
   }
 
   const statusCountsOnPage = useMemo(() => {
-    const map: Record<string, number> = {
-      New: 0,
-      Contacted: 0,
-      Qualified: 0,
-      Converted: 0,
-      Lost: 0,
-    };
+    const map: Record<string, number> = {};
     let googleCount = 0;
     let webCount = 0;
     for (const l of leads) {
@@ -381,7 +595,7 @@ export default function GoogleAdsLeadsPage() {
           <div>
             <div className="flex flex-wrap items-center gap-2.5">
               <h1 className="text-xl font-extrabold tracking-tight text-slate-900 sm:text-2xl">
-                Lead Attribution &amp; CRM Pipeline
+                Lead CRM &amp; Call Follow-Up
               </h1>
               <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700 tabular-nums">
                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
@@ -398,7 +612,7 @@ export default function GoogleAdsLeadsPage() {
               )}
             </div>
             <p className="mt-1 text-xs text-slate-500 sm:text-sm">
-              Deduplicated Google Ads Call Extensions, Lead Form Assets, and website GCLID / GBRAID / WBRAID inquiries.
+              Track Google Ads call leads, durations, new patient &amp; scheduled status, and complete remark history.
             </p>
           </div>
         </div>
@@ -443,9 +657,8 @@ export default function GoogleAdsLeadsPage() {
         </div>
       </div>
 
-      {/* Pipeline Stage Pills + Filter Command Bar */}
+      {/* Status Filter Pills + Search Command Bar */}
       <div className="space-y-3.5 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-card">
-        {/* Pipeline Status Pills */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3.5">
           <div className="flex flex-wrap items-center gap-1.5">
             <button
@@ -460,7 +673,7 @@ export default function GoogleAdsLeadsPage() {
                   : 'border border-slate-200/80 bg-slate-50 text-slate-600 hover:bg-white hover:text-slate-900'
               }`}
             >
-              All Stages
+              All Leads
               <span
                 className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${
                   leadStatus === 'all'
@@ -472,9 +685,13 @@ export default function GoogleAdsLeadsPage() {
               </span>
             </button>
 
-            {LEAD_STATUSES.map((st) => {
+            {QUICK_FILTER_STATUSES.map((st) => {
               const active = leadStatus === st;
-              const style = STATUS_STYLE_MAP[st];
+              const style = getStatusBadgeStyle(st);
+              const cnt = statusCountsOnPage.map[st] || 0;
+              if (!active && cnt === 0 && !['New', 'RNR', 'Follow Up', 'Qualified', 'Appointment Booked'].includes(st)) {
+                return null;
+              }
               return (
                 <button
                   key={st}
@@ -493,7 +710,7 @@ export default function GoogleAdsLeadsPage() {
                   {st}
                   {leadStatus === 'all' && leads.length > 0 && (
                     <span className="text-[10px] font-bold text-slate-400 tabular-nums">
-                      {statusCountsOnPage.map[st] || 0}
+                      {cnt}
                     </span>
                   )}
                 </button>
@@ -514,7 +731,7 @@ export default function GoogleAdsLeadsPage() {
           </div>
         </div>
 
-        {/* Search & Attribute Filters */}
+        {/* Search & Filters */}
         <div className="flex flex-wrap items-center gap-3">
           <div className="relative w-full sm:max-w-sm">
             <IconSearch className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -522,7 +739,7 @@ export default function GoogleAdsLeadsPage() {
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search caller, phone, email, inquiry..."
+              placeholder="Search phone number, remark, caller..."
               className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2 pl-9 pr-8 text-xs font-medium text-slate-900 placeholder:text-slate-400 transition focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/15"
             />
             {search && (
@@ -536,6 +753,22 @@ export default function GoogleAdsLeadsPage() {
               </button>
             )}
           </div>
+
+          <select
+            value={leadStatus}
+            onChange={(e) => {
+              setLeadStatus(e.target.value);
+              setPage(1);
+            }}
+            className="rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs font-semibold text-slate-700 transition focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/15"
+          >
+            <option value="all">All Statuses</option>
+            {ALL_LEAD_STATUSES.map((st) => (
+              <option key={st} value={st}>
+                {st}
+              </option>
+            ))}
+          </select>
 
           <select
             value={leadSource}
@@ -575,19 +808,19 @@ export default function GoogleAdsLeadsPage() {
         </div>
       )}
 
-      {/* CRM Leads Data Table */}
+      {/* CRM Leads Data Table: Date | Number | Call Duration | Status | Last Remark | Updated | Remark */}
       <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-card">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead>
-              <tr className="border-b border-slate-200/80 bg-slate-50/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                <th className="px-5 py-3.5">Customer / Caller</th>
-                <th className="px-3 py-3.5">Contact</th>
-                <th className="px-3 py-3.5">Inquiry &amp; Location</th>
-                <th className="px-3 py-3.5">Source &amp; Attribution</th>
-                <th className="px-3 py-3.5">Campaign</th>
-                <th className="px-3 py-3.5">Submitted</th>
-                <th className="px-5 py-3.5">Pipeline Stage</th>
+              <tr className="border-b border-slate-200/80 bg-slate-50/90 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                <th className="px-5 py-3.5">Date</th>
+                <th className="px-4 py-3.5">Number</th>
+                <th className="px-4 py-3.5">Call Duration</th>
+                <th className="px-4 py-3.5">Status</th>
+                <th className="px-4 py-3.5">Last Remark</th>
+                <th className="px-4 py-3.5">Updated</th>
+                <th className="px-5 py-3.5 text-right">Remark</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -595,33 +828,27 @@ export default function GoogleAdsLeadsPage() {
                 Array.from({ length: 6 }).map((_, idx) => (
                   <tr key={idx} className="animate-pulse">
                     <td className="px-5 py-4">
-                      <div className="flex items-center gap-3">
-                        <div className="h-9 w-9 rounded-full bg-slate-200/80" />
-                        <div>
-                          <div className="h-3.5 w-32 rounded bg-slate-200/80" />
-                          <div className="mt-1.5 h-2.5 w-20 rounded bg-slate-100" />
-                        </div>
-                      </div>
+                      <div className="h-3.5 w-24 rounded bg-slate-200/80" />
+                      <div className="mt-1.5 h-2.5 w-16 rounded bg-slate-100" />
                     </td>
-                    <td className="px-3 py-4">
-                      <div className="h-3.5 w-28 rounded bg-slate-100" />
-                      <div className="mt-1.5 h-2.5 w-24 rounded bg-slate-100" />
+                    <td className="px-4 py-4">
+                      <div className="h-3.5 w-32 rounded bg-slate-200/80" />
+                      <div className="mt-1.5 h-2.5 w-28 rounded bg-slate-100" />
                     </td>
-                    <td className="px-3 py-4">
+                    <td className="px-4 py-4">
+                      <div className="h-6 w-20 rounded-full bg-slate-100" />
+                    </td>
+                    <td className="px-4 py-4">
+                      <div className="h-6 w-20 rounded-full bg-slate-100" />
+                    </td>
+                    <td className="px-4 py-4">
+                      <div className="h-3.5 w-40 rounded bg-slate-100" />
+                    </td>
+                    <td className="px-4 py-4">
                       <div className="h-3.5 w-32 rounded bg-slate-100" />
-                      <div className="mt-1.5 h-2.5 w-24 rounded bg-slate-100" />
                     </td>
-                    <td className="px-3 py-4">
-                      <div className="h-5 w-28 rounded-full bg-slate-100" />
-                    </td>
-                    <td className="px-3 py-4">
-                      <div className="h-3.5 w-36 rounded bg-slate-100" />
-                    </td>
-                    <td className="px-3 py-4">
-                      <div className="h-3.5 w-28 rounded bg-slate-100" />
-                    </td>
-                    <td className="px-5 py-4">
-                      <div className="h-7 w-24 rounded-lg bg-slate-100" />
+                    <td className="px-5 py-4 text-right">
+                      <div className="ml-auto h-7 w-20 rounded-lg bg-slate-100" />
                     </td>
                   </tr>
                 ))
@@ -635,182 +862,115 @@ export default function GoogleAdsLeadsPage() {
                       No lead records match your filters
                     </div>
                     <p className="mt-1 text-xs text-slate-400">
-                      Try clearing the stage or search filter, or widen the reporting date range above.
+                      Try clearing the status or search filter, or widen the date range above.
                     </p>
                   </td>
                 </tr>
               ) : (
                 leads.map((lead) => {
-                  const callLead = isCallExtensionLead(lead);
-                  const statusStyle = STATUS_STYLE_MAP[lead.leadStatus];
+                  const isExpanded = expandedLeadId === lead.id;
+                  const dt = formatLeadWallClockDate(lead.submittedAt);
+                  const dur = parseCallDurationInfo(lead);
+                  const statusStyle = getStatusBadgeStyle(lead.leadStatus);
+                  const followUpFmt = formatFollowUpBadgeDate(
+                    lead.nextFollowUpDate
+                  );
+                  const leadRemarks = remarksByLead[lead.id] || [];
+                  const dialable = isDialablePhone(lead.phone);
 
                   return (
-                    <tr
-                      key={lead.id}
-                      onClick={() => {
-                        setSelectedLead(lead);
-                        setNotesDraft(lead.notes || '');
-                        setNotesSavedToast(false);
-                      }}
-                      className="group cursor-pointer transition-colors hover:bg-blue-50/35"
-                    >
-                      <td className="px-5 py-3.5">
-                        <div className="flex items-center gap-3">
-                          <div
-                            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
-                              callLead
-                                ? 'bg-indigo-50 text-indigo-600 ring-1 ring-indigo-200/80'
-                                : lead.leadSource === 'google_lead_form'
-                                  ? 'bg-blue-50 text-blue-600 ring-1 ring-blue-200/80'
-                                  : 'bg-emerald-50 text-emerald-600 ring-1 ring-emerald-200/80'
-                            }`}
-                          >
-                            {callLead ? (
-                              <IconPhoneCall className="h-4 w-4" />
-                            ) : (
-                              getInitials(lead.customerName)
-                            )}
-                          </div>
-                          <div className="min-w-0">
-                            <div className="truncate font-semibold text-slate-900 transition-colors group-hover:text-blue-600">
-                              {lead.customerName || 'Unnamed Lead'}
-                            </div>
-                            <div className="font-mono text-[10px] text-slate-400">
-                              #{lead.externalLeadId?.slice(0, 14) || lead.id}
-                            </div>
-                          </div>
-                        </div>
-                      </td>
-
-                      <td
-                        className="px-3 py-3.5"
-                        onClick={(e) => e.stopPropagation()}
+                    <React.Fragment key={lead.id}>
+                      <tr
+                        onClick={() => void toggleRemarksSection(lead)}
+                        className={`cursor-pointer transition-colors ${
+                          isExpanded
+                            ? 'bg-blue-50/55'
+                            : 'hover:bg-slate-50/80'
+                        }`}
                       >
-                        {lead.phone ? (
-                          <a
-                            href={`tel:${lead.phone}`}
-                            className="inline-flex items-center gap-1.5 font-semibold text-slate-800 tabular-nums hover:text-blue-600"
-                          >
-                            <IconPhoneCall className="h-3.5 w-3.5 text-slate-400" />
-                            {lead.phone}
-                          </a>
-                        ) : (
-                          <span className="text-slate-400">—</span>
-                        )}
-                        <div className="mt-0.5 text-[11px] text-slate-500">
-                          {lead.email ? (
-                            <a
-                              href={`mailto:${lead.email}`}
-                              className="inline-flex items-center gap-1 hover:text-blue-600"
+                        {/* 1. DATE */}
+                        <td className="whitespace-nowrap px-5 py-3.5 tabular-nums">
+                          <div className="font-semibold text-slate-900">
+                            {dt.dateText}
+                          </div>
+                          <div className="mt-0.5 inline-flex items-center gap-1 text-[11px] text-slate-500">
+                            <IconClock className="h-3 w-3 text-slate-400" />
+                            {dt.timeText}
+                          </div>
+                        </td>
+
+                        {/* 2. NUMBER */}
+                        <td className="px-4 py-3.5">
+                          <div className="flex items-center gap-2">
+                            <span
+                              className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${
+                                dur.isMissed
+                                  ? 'bg-rose-50 text-rose-600'
+                                  : 'bg-blue-50 text-blue-600'
+                              }`}
                             >
-                              <IconMail className="h-3 w-3 text-slate-400" />
-                              <span className="max-w-[170px] truncate">
-                                {lead.email}
+                              <IconPhoneCall className="h-3.5 w-3.5" />
+                            </span>
+                            <div className="min-w-0">
+                              {dialable ? (
+                                <a
+                                  href={`tel:${lead.phone}`}
+                                  onClick={(e) => e.stopPropagation()}
+                                  className="font-bold text-slate-900 tabular-nums hover:text-blue-600"
+                                >
+                                  {lead.phone}
+                                </a>
+                              ) : (
+                                <span className="font-bold text-slate-900 tabular-nums">
+                                  {lead.phone || lead.customerName || 'Restricted'}
+                                </span>
+                              )}
+                              <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] text-slate-500">
+                                <IconBuilding className="h-3 w-3 shrink-0 text-slate-400" />
+                                <span className="max-w-[160px] truncate font-medium text-slate-600">
+                                  {lead.dealerName}
+                                </span>
+                                {lead.campaignName && (
+                                  <>
+                                    <span className="text-slate-300">•</span>
+                                    <span className="max-w-[140px] truncate text-slate-400">
+                                      {lead.campaignName}
+                                    </span>
+                                  </>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        </td>
+
+                        {/* 3. CALL DURATION */}
+                        <td className="whitespace-nowrap px-4 py-3.5 tabular-nums">
+                          {dur.isMissed ? (
+                            <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-bold text-rose-700">
+                              <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
+                              0 sec (Missed)
+                            </span>
+                          ) : dur.seconds !== null && dur.seconds >= 60 ? (
+                            <div>
+                              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700">
+                                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                                {dur.label}
                               </span>
-                            </a>
+                              {dur.subLabel && (
+                                <div className="mt-0.5 pl-1 text-[10px] font-medium text-slate-400">
+                                  {dur.subLabel}
+                                </div>
+                              )}
+                            </div>
                           ) : (
-                            <span className="text-slate-400">No email</span>
+                            <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-700">
+                              {dur.label}
+                            </span>
                           )}
-                        </div>
-                      </td>
+                        </td>
 
-                      <td className="px-3 py-3.5">
-                        <div className="font-semibold text-slate-900">
-                          {lead.vehicle || 'General Inquiry'}
-                        </div>
-                        <div className="mt-0.5 flex items-center gap-1 text-[11px] text-slate-500">
-                          <IconBuilding className="h-3 w-3 shrink-0 text-slate-400" />
-                          <span className="max-w-[190px] truncate">
-                            {lead.accountName
-                              ? `${lead.dealerName}`
-                              : lead.dealerName}
-                          </span>
-                        </div>
-                      </td>
-
-                      <td className="px-3 py-3.5">
-                        {callLead ? (
-                          <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-200/80 bg-indigo-50 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-700">
-                            <IconPhoneCall className="h-3 w-3" />
-                            Google Call Lead
-                          </span>
-                        ) : lead.leadSource === 'google_lead_form' ? (
-                          <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-200/80 bg-blue-50 px-2.5 py-0.5 text-[11px] font-semibold text-blue-700">
-                            <IconGoogle className="h-3 w-3" />
-                            Google Lead Form
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200/80 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
-                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                            Website Form
-                          </span>
-                        )}
-
-                        {(lead.gclid || lead.gbraid || lead.wbraid) && (
-                          <div className="mt-1 flex flex-wrap gap-1">
-                            {lead.gclid && (
-                              <span className="rounded-md border border-slate-200 bg-slate-100 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-slate-600">
-                                GCLID
-                              </span>
-                            )}
-                            {lead.gbraid && (
-                              <span className="rounded-md border border-slate-200 bg-slate-100 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-slate-600">
-                                GBRAID
-                              </span>
-                            )}
-                            {lead.wbraid && (
-                              <span className="rounded-md border border-slate-200 bg-slate-100 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-slate-600">
-                                WBRAID
-                              </span>
-                            )}
-                          </div>
-                        )}
-                      </td>
-
-                      <td className="px-3 py-3.5 text-slate-700">
-                        <div className="max-w-[190px] truncate font-medium text-slate-800">
-                          {lead.campaignName || lead.campaignSource || '—'}
-                        </div>
-                        {lead.leadFormName && (
-                          <div className="mt-0.5 max-w-[190px] truncate text-[11px] text-slate-400">
-                            {lead.leadFormName}
-                          </div>
-                        )}
-                      </td>
-
-                      <td className="px-3 py-3.5 text-slate-600 tabular-nums">
-                        <div className="inline-flex items-center gap-1 font-medium text-slate-700">
-                          <IconClock className="h-3 w-3 text-slate-400" />
-                          {lead.submittedAt.slice(0, 10)}
-                        </div>
-                        <div className="text-[11px] text-slate-400">
-                          {lead.submittedAt.slice(11, 16)}
-                        </div>
-                      </td>
-
-                      <td
-                        className="px-5 py-3.5"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        {canEditLeads ? (
-                          <select
-                            disabled={savingLeadId === lead.id}
-                            value={lead.leadStatus}
-                            onChange={(e) =>
-                              void handleStatusChange(
-                                lead.id,
-                                e.target.value as LeadStatus
-                              )
-                            }
-                            className={`rounded-xl border px-2.5 py-1.5 text-xs font-bold shadow-sm transition focus:outline-none focus:ring-2 focus:ring-blue-500/15 disabled:opacity-50 ${statusStyle.select}`}
-                          >
-                            {LEAD_STATUSES.map((st) => (
-                              <option key={st} value={st}>
-                                {st}
-                              </option>
-                            ))}
-                          </select>
-                        ) : (
+                        {/* 4. STATUS */}
+                        <td className="whitespace-nowrap px-4 py-3.5">
                           <span
                             className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold ${statusStyle.pill}`}
                           >
@@ -819,9 +979,354 @@ export default function GoogleAdsLeadsPage() {
                             />
                             {lead.leadStatus}
                           </span>
-                        )}
-                      </td>
-                    </tr>
+                        </td>
+
+                        {/* 5. LAST REMARK */}
+                        <td className="max-w-[280px] px-4 py-3.5">
+                          {lead.lastRemark ||
+                          lead.isNewPatient ||
+                          lead.isScheduled ? (
+                            <div>
+                              {lead.lastRemark && (
+                                <div className="line-clamp-2 font-medium text-slate-800">
+                                  {lead.lastRemark}
+                                </div>
+                              )}
+                              <div className="mt-1 flex flex-wrap items-center gap-1">
+                                {lead.isNewPatient && (
+                                  <span
+                                    className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${
+                                      lead.isNewPatient === 'Yes'
+                                        ? 'border-blue-200 bg-blue-50 text-blue-700'
+                                        : 'border-slate-200 bg-slate-100 text-slate-600'
+                                    }`}
+                                  >
+                                    New Patient: {lead.isNewPatient}
+                                  </span>
+                                )}
+                                {lead.isScheduled && (
+                                  <span
+                                    className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${
+                                      lead.isScheduled === 'Yes'
+                                        ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                                        : 'border-rose-200 bg-rose-50 text-rose-700'
+                                    }`}
+                                  >
+                                    Scheduled: {lead.isScheduled}
+                                  </span>
+                                )}
+                                {followUpFmt && (
+                                  <span className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                                    <IconCalendar className="h-3 w-3" />
+                                    Next: {followUpFmt}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          ) : (
+                            <span className="text-slate-400">No remark yet</span>
+                          )}
+                        </td>
+
+                        {/* 6. UPDATED */}
+                        <td className="whitespace-nowrap px-4 py-3.5 text-[11px] text-slate-600 tabular-nums">
+                          {lead.remarkUpdatedAt ? (
+                            <span className="inline-flex items-center gap-1 font-medium text-slate-700">
+                              <IconClock className="h-3 w-3 text-slate-400" />
+                              {formatRemarkUtcTimestamp(lead.remarkUpdatedAt)}
+                            </span>
+                          ) : (
+                            <span className="text-slate-400">—</span>
+                          )}
+                        </td>
+
+                        {/* 7. REMARK ACTION BUTTON */}
+                        <td
+                          className="whitespace-nowrap px-5 py-3.5 text-right"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => void toggleRemarksSection(lead)}
+                            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+                              isExpanded
+                                ? 'border-blue-300 bg-blue-600 text-white shadow-sm'
+                                : 'border-slate-200 bg-white text-blue-600 shadow-sm hover:border-blue-300 hover:bg-blue-50'
+                            }`}
+                          >
+                            {isExpanded ? '✕ Close' : 'Remarks'}
+                          </button>
+                        </td>
+                      </tr>
+
+                      {/* INLINE EXPANDED REMARKS SECTION (MATCHES SCREENSHOT LAYOUT) */}
+                      {isExpanded && (
+                        <tr className="bg-slate-50/70">
+                          <td colSpan={7} className="p-4 sm:p-5">
+                            <div className="rounded-xl border border-slate-200 bg-white shadow-md">
+                              {/* Card Header */}
+                              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-3.5">
+                                <div className="flex flex-wrap items-center gap-2.5">
+                                  <h3 className="text-sm font-bold text-slate-900">
+                                    Remarks Section
+                                  </h3>
+                                  <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] font-medium text-slate-600">
+                                    {lead.phone || lead.customerName || `Lead #${lead.id}`} ·{' '}
+                                    {lead.dealerName}
+                                  </span>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setExpandedLeadId(null);
+                                    setRemarkFeedback(null);
+                                  }}
+                                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-blue-600 transition hover:bg-blue-50"
+                                >
+                                  ✕ Close
+                                </button>
+                              </div>
+
+                              {/* Split Two-Column Body */}
+                              <div className="grid grid-cols-1 gap-6 p-5 lg:grid-cols-12">
+                                {/* Left Column: New Patient (Yes/No) -> Scheduled (Yes/No) -> Follow-Up & Status -> Remark -> Update */}
+                                <div className="space-y-4 lg:col-span-6">
+                                  {/* 1. New Patient Radio Dots (Yes / No) */}
+                                  <div className="rounded-lg border border-slate-200 bg-slate-50/70 px-3.5 py-2.5">
+                                    <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                                      New Patient
+                                    </label>
+                                    <div className="flex items-center gap-6">
+                                      <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-800">
+                                        <input
+                                          type="radio"
+                                          name={`new-patient-${lead.id}`}
+                                          disabled={!canEditLeads || updatingRemark}
+                                          checked={newPatientDraft === 'Yes'}
+                                          onChange={() =>
+                                            setNewPatientDraft('Yes')
+                                          }
+                                          className="h-4 w-4 cursor-pointer border-slate-300 text-blue-600 focus:ring-blue-500"
+                                        />
+                                        <span>Yes</span>
+                                      </label>
+                                      <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-800">
+                                        <input
+                                          type="radio"
+                                          name={`new-patient-${lead.id}`}
+                                          disabled={!canEditLeads || updatingRemark}
+                                          checked={newPatientDraft === 'No'}
+                                          onChange={() =>
+                                            setNewPatientDraft('No')
+                                          }
+                                          className="h-4 w-4 cursor-pointer border-slate-300 text-blue-600 focus:ring-blue-500"
+                                        />
+                                        <span>No</span>
+                                      </label>
+                                    </div>
+                                  </div>
+
+                                  {/* 2. Scheduled Radio Dots (Yes / No) */}
+                                  <div className="rounded-lg border border-slate-200 bg-slate-50/70 px-3.5 py-2.5">
+                                    <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                                      Scheduled
+                                    </label>
+                                    <div className="flex items-center gap-6">
+                                      <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-800">
+                                        <input
+                                          type="radio"
+                                          name={`scheduled-${lead.id}`}
+                                          disabled={!canEditLeads || updatingRemark}
+                                          checked={scheduledDraft === 'Yes'}
+                                          onChange={() =>
+                                            setScheduledDraft('Yes')
+                                          }
+                                          className="h-4 w-4 cursor-pointer border-slate-300 text-blue-600 focus:ring-blue-500"
+                                        />
+                                        <span>Yes</span>
+                                      </label>
+                                      <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-800">
+                                        <input
+                                          type="radio"
+                                          name={`scheduled-${lead.id}`}
+                                          disabled={!canEditLeads || updatingRemark}
+                                          checked={scheduledDraft === 'No'}
+                                          onChange={() =>
+                                            setScheduledDraft('No')
+                                          }
+                                          className="h-4 w-4 cursor-pointer border-slate-300 text-blue-600 focus:ring-blue-500"
+                                        />
+                                        <span>No</span>
+                                      </label>
+                                    </div>
+                                  </div>
+
+                                  {/* 3. Remark Message Box */}
+                                  <div>
+                                    <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                                      Remarks Message
+                                    </label>
+                                    <textarea
+                                      rows={3}
+                                      disabled={!canEditLeads || updatingRemark}
+                                      value={remarkDraft}
+                                      onChange={(e) =>
+                                        setRemarkDraft(e.target.value)
+                                      }
+                                      placeholder="Enter remarks here..."
+                                      className="w-full rounded-lg border border-slate-300 bg-white p-3 text-xs text-slate-900 placeholder:text-slate-400 transition focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/15 disabled:bg-slate-100"
+                                    />
+                                  </div>
+
+                                  <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                                    <div>
+                                      {remarkFeedback && (
+                                        <span
+                                          className={`inline-flex items-center gap-1 text-xs font-semibold ${
+                                            remarkFeedback.type === 'success'
+                                              ? 'text-emerald-600'
+                                              : 'text-rose-600'
+                                          }`}
+                                        >
+                                          {remarkFeedback.type === 'success' && (
+                                            <IconCheckCircle className="h-3.5 w-3.5" />
+                                          )}
+                                          {remarkFeedback.text}
+                                        </span>
+                                      )}
+                                    </div>
+
+                                    {canEditLeads && (
+                                      <button
+                                        type="button"
+                                        disabled={updatingRemark}
+                                        onClick={() =>
+                                          void handleUpdateRemark(lead)
+                                        }
+                                        className="rounded-md bg-blue-600 px-5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-50"
+                                      >
+                                        {updatingRemark
+                                          ? 'Updating...'
+                                          : 'Update'}
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+
+                                {/* Right Column: All Remarks History Feed (Newest Stacked Above Previous Updates) */}
+                                <div className="lg:col-span-6">
+                                  <div className="mb-2 flex items-center justify-between">
+                                    <span className="text-xs font-semibold text-slate-700">
+                                      All Remarks
+                                    </span>
+                                    {leadRemarks.length > 0 && (
+                                      <span className="text-[11px] font-medium text-slate-400">
+                                        {leadRemarks.length}{' '}
+                                        {leadRemarks.length === 1
+                                          ? 'update'
+                                          : 'updates (newest on top)'}
+                                      </span>
+                                    )}
+                                  </div>
+
+                                  {remarksLoadingId === lead.id &&
+                                  leadRemarks.length === 0 ? (
+                                    <div className="animate-pulse space-y-2.5">
+                                      <div className="h-24 rounded-lg border border-slate-200 bg-slate-50 p-4" />
+                                    </div>
+                                  ) : leadRemarks.length === 0 ? (
+                                    <div className="flex min-h-[180px] flex-col items-center justify-center rounded-lg border border-dashed border-slate-200 bg-slate-50/60 p-6 text-center">
+                                      <div className="text-xs font-semibold text-slate-600">
+                                        No remarks recorded yet
+                                      </div>
+                                      <p className="mt-1 text-[11px] text-slate-400">
+                                        Select New Patient (Yes/No), Scheduled (Yes/No), and enter a remark on the left, then click Update.
+                                      </p>
+                                    </div>
+                                  ) : (
+                                    <div className="max-h-80 space-y-3 overflow-y-auto pr-1">
+                                      {leadRemarks.map((rem, idx) => {
+                                        const remFollowUp =
+                                          formatFollowUpBadgeDate(
+                                            rem.nextFollowUpDate
+                                          );
+                                        const isLatest = idx === 0;
+                                        return (
+                                          <div
+                                            key={rem.id}
+                                            className={`rounded-lg border p-3.5 transition ${
+                                              isLatest
+                                                ? 'border-emerald-200 bg-emerald-50/35 shadow-sm'
+                                                : 'border-slate-200 bg-slate-50/70'
+                                            }`}
+                                          >
+                                            <div className="flex flex-wrap items-center gap-1.5">
+                                              {isLatest ? (
+                                                <span className="inline-flex items-center rounded-full bg-emerald-600 px-2.5 py-0.5 text-[10px] font-bold text-white">
+                                                  Latest
+                                                </span>
+                                              ) : (
+                                                <span className="inline-flex items-center rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-500">
+                                                  Previous #{leadRemarks.length - idx}
+                                                </span>
+                                              )}
+
+                                              {rem.isNewPatient && (
+                                                <span
+                                                  className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10px] font-semibold ${
+                                                    rem.isNewPatient === 'Yes'
+                                                      ? 'border-blue-200 bg-blue-50 text-blue-700'
+                                                      : 'border-slate-200 bg-white text-slate-600'
+                                                  }`}
+                                                >
+                                                  New Patient: {rem.isNewPatient}
+                                                </span>
+                                              )}
+
+                                              {rem.isScheduled && (
+                                                <span
+                                                  className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10px] font-semibold ${
+                                                    rem.isScheduled === 'Yes'
+                                                      ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                                                      : 'border-rose-200 bg-rose-50 text-rose-700'
+                                                  }`}
+                                                >
+                                                  Scheduled: {rem.isScheduled}
+                                                </span>
+                                              )}
+
+                                              {remFollowUp && (
+                                                <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                                                  <IconCalendar className="h-3 w-3" />
+                                                  Follow-up: {remFollowUp}
+                                                </span>
+                                              )}
+                                            </div>
+
+                                            <div className="mt-2 whitespace-pre-wrap text-sm font-medium text-slate-900">
+                                              {rem.remark}
+                                            </div>
+
+                                            <div className="mt-2.5 flex items-center justify-end">
+                                              <span className="inline-flex items-center gap-1 text-[11px] text-slate-400 tabular-nums">
+                                                <IconClock className="h-3 w-3" />
+                                                {formatRemarkUtcTimestamp(
+                                                  rem.createdAt
+                                                )}
+                                              </span>
+                                            </div>
+                                          </div>
+                                        );
+                                      })}
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </React.Fragment>
                   );
                 })
               )}
@@ -866,299 +1371,6 @@ export default function GoogleAdsLeadsPage() {
           </div>
         </div>
       </div>
-
-      {/* Right Slide-Over Lead CRM Detail Drawer */}
-      {selectedLead && (
-        <div
-          className="fixed inset-0 z-50 flex justify-end bg-slate-950/45 backdrop-blur-sm animate-fade-in"
-          onClick={() => setSelectedLead(null)}
-        >
-          <div
-            className="relative flex h-full w-full max-w-xl flex-col overflow-hidden bg-white shadow-2xl animate-slide-in-right"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Dark Obsidian Drawer Header */}
-            <div className="border-b border-slate-200/80 bg-slate-950 px-6 py-5 text-white">
-              <div className="flex items-start justify-between gap-4">
-                <div className="flex items-start gap-3.5 min-w-0">
-                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-white/10 text-sm font-extrabold text-blue-300 ring-1 ring-white/15">
-                    {isCallExtensionLead(selectedLead) ? (
-                      <IconPhoneCall className="h-5 w-5" />
-                    ) : (
-                      getInitials(selectedLead.customerName)
-                    )}
-                  </div>
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="truncate text-lg font-extrabold tracking-tight text-white">
-                        {selectedLead.customerName || 'Lead Details'}
-                      </h2>
-                      <span
-                        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${
-                          STATUS_STYLE_MAP[selectedLead.leadStatus].pill
-                        }`}
-                      >
-                        <span
-                          className={`h-1.5 w-1.5 rounded-full ${
-                            STATUS_STYLE_MAP[selectedLead.leadStatus].dot
-                          }`}
-                        />
-                        {selectedLead.leadStatus}
-                      </span>
-                    </div>
-                    <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-400">
-                      <IconBuilding className="h-3.5 w-3.5 text-blue-400" />
-                      <span className="font-medium text-slate-200">
-                        {selectedLead.dealerName}
-                      </span>
-                      <span>•</span>
-                      <span className="tabular-nums">
-                        {selectedLead.submittedAt} UTC
-                      </span>
-                    </p>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => setSelectedLead(null)}
-                  className="rounded-xl border border-white/10 bg-white/5 p-2 text-slate-300 transition hover:bg-white/10 hover:text-white"
-                  aria-label="Close lead drawer"
-                >
-                  <IconClose className="h-4 w-4" />
-                </button>
-              </div>
-            </div>
-
-            {/* Scrollable Body */}
-            <div className="flex-1 space-y-5 overflow-y-auto p-6">
-              {/* Quick Pipeline Stage Bar */}
-              {canEditLeads && (
-                <div className="rounded-2xl border border-slate-200/80 bg-slate-50/70 p-3.5">
-                  <div className="mb-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    Pipeline Stage Progression
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {LEAD_STATUSES.map((st) => {
-                      const active = selectedLead.leadStatus === st;
-                      const style = STATUS_STYLE_MAP[st];
-                      return (
-                        <button
-                          key={st}
-                          type="button"
-                          disabled={savingLeadId === selectedLead.id}
-                          onClick={() =>
-                            void handleStatusChange(selectedLead.id, st)
-                          }
-                          className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
-                            active
-                              ? `${style.pill} shadow-sm`
-                              : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
-                          }`}
-                        >
-                          <span
-                            className={`h-1.5 w-1.5 rounded-full ${style.dot}`}
-                          />
-                          {st}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              {/* Contact & Inquiry Grid */}
-              <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
-                <div className="rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-sm">
-                  <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-400">
-                    <IconPhoneCall className="h-3.5 w-3.5" />
-                    Phone Number
-                  </div>
-                  <div className="mt-1 font-bold text-slate-900 tabular-nums">
-                    {selectedLead.phone || '—'}
-                  </div>
-                </div>
-
-                <div className="rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-sm">
-                  <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-400">
-                    <IconMail className="h-3.5 w-3.5" />
-                    Email Address
-                  </div>
-                  <div className="mt-1 truncate font-bold text-slate-900">
-                    {selectedLead.email || '—'}
-                  </div>
-                </div>
-
-                <div className="rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-sm">
-                  <div className="text-[11px] font-semibold text-slate-400">
-                    Inquiry / Service / Vehicle
-                  </div>
-                  <div className="mt-1 font-bold text-slate-900">
-                    {selectedLead.vehicle || 'General Inquiry'}
-                  </div>
-                </div>
-
-                <div className="rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-sm">
-                  <div className="text-[11px] font-semibold text-slate-400">
-                    Attributed Campaign
-                  </div>
-                  <div className="mt-1 truncate font-bold text-slate-900">
-                    {selectedLead.campaignName || selectedLead.campaignId || '—'}
-                  </div>
-                </div>
-              </div>
-
-              {/* Attribution & Privacy Consent Audit */}
-              <div className="space-y-2.5 rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-slate-800">
-                    Attribution &amp; Privacy Consent Audit
-                  </span>
-                  <span className="font-mono text-[10px] text-slate-400">
-                    ID #{selectedLead.externalLeadId || selectedLead.id}
-                  </span>
-                </div>
-
-                <div className="flex flex-wrap gap-3 pt-0.5">
-                  <span className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700">
-                    <IconCheckCircle
-                      className={`h-3.5 w-3.5 ${
-                        selectedLead.consentGranted
-                          ? 'text-emerald-500'
-                          : 'text-slate-300'
-                      }`}
-                    />
-                    PII Consent:{' '}
-                    <strong>{selectedLead.consentGranted ? 'Granted' : 'No'}</strong>
-                  </span>
-                  <span className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700">
-                    <IconCheckCircle
-                      className={`h-3.5 w-3.5 ${
-                        selectedLead.adTrackingConsent
-                          ? 'text-emerald-500'
-                          : 'text-slate-300'
-                      }`}
-                    />
-                    Ad Click ID:{' '}
-                    <strong>
-                      {selectedLead.adTrackingConsent ? 'Granted' : 'No'}
-                    </strong>
-                  </span>
-                </div>
-
-                {selectedLead.gclid && (
-                  <div className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 break-all font-mono text-[11px] text-slate-600">
-                    <span className="font-bold text-slate-800">GCLID:</span>{' '}
-                    {selectedLead.gclid}
-                  </div>
-                )}
-                {selectedLead.gbraid && (
-                  <div className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 break-all font-mono text-[11px] text-slate-600">
-                    <span className="font-bold text-slate-800">GBRAID:</span>{' '}
-                    {selectedLead.gbraid}
-                  </div>
-                )}
-                {selectedLead.wbraid && (
-                  <div className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 break-all font-mono text-[11px] text-slate-600">
-                    <span className="font-bold text-slate-800">WBRAID:</span>{' '}
-                    {selectedLead.wbraid}
-                  </div>
-                )}
-                {selectedLead.landingPage && (
-                  <div className="break-all text-[11px] text-slate-600">
-                    <span className="font-semibold text-slate-700">
-                      Landing Page:
-                    </span>{' '}
-                    {selectedLead.landingPage}
-                  </div>
-                )}
-              </div>
-
-              {/* Qualifying Answers / Call View Telemetry */}
-              {selectedLead.customFields &&
-                Object.keys(selectedLead.customFields).length > 0 && (
-                  <div className="rounded-2xl border border-slate-200/80 bg-white p-4 text-xs shadow-sm">
-                    <div className="mb-2.5 text-xs font-bold text-slate-800">
-                      Lead Form &amp; Call Telemetry Details
-                    </div>
-                    <div className="divide-y divide-slate-100">
-                      {Object.entries(selectedLead.customFields).map(
-                        ([q, a]) => (
-                          <div
-                            key={q}
-                            className="flex items-center justify-between gap-4 py-2"
-                          >
-                            <span className="text-slate-500">{q}</span>
-                            <span className="text-right font-semibold text-slate-900">
-                              {a}
-                            </span>
-                          </div>
-                        )
-                      )}
-                    </div>
-                  </div>
-                )}
-
-              {/* Follow-up Notes Editor */}
-              {canEditLeads && (
-                <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
-                  <div className="mb-2 flex items-center justify-between">
-                    <label className="text-xs font-bold text-slate-800">
-                      Follow-up &amp; Disposition Notes
-                    </label>
-                    {notesSavedToast && (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600">
-                        <IconCheckCircle className="h-3.5 w-3.5" />
-                        Saved
-                      </span>
-                    )}
-                  </div>
-                  <textarea
-                    rows={3}
-                    value={notesDraft}
-                    onChange={(e) => setNotesDraft(e.target.value)}
-                    placeholder="Record call outcome, appointment date, or follow-up steps..."
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50/60 p-3 text-xs text-slate-900 placeholder:text-slate-400 transition focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/15"
-                  />
-                  <div className="mt-2.5 flex justify-end">
-                    <button
-                      type="button"
-                      disabled={savingLeadId === selectedLead.id}
-                      onClick={() => void handleSaveNotes()}
-                      className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-slate-800 disabled:opacity-50"
-                    >
-                      {savingLeadId === selectedLead.id
-                        ? 'Saving...'
-                        : 'Save Notes'}
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Drawer Footer */}
-            <div className="flex items-center justify-between border-t border-slate-200/80 bg-slate-50 px-6 py-3.5 text-xs text-slate-500">
-              <span>
-                Source:{' '}
-                <strong className="text-slate-700">
-                  {isCallExtensionLead(selectedLead)
-                    ? 'Google Ads Call Extension'
-                    : selectedLead.leadSource === 'google_lead_form'
-                      ? 'Google Lead Form Asset'
-                      : 'Website Direct Intake'}
-                </strong>
-              </span>
-              <button
-                type="button"
-                onClick={() => setSelectedLead(null)}
-                className="rounded-xl border border-slate-300 bg-white px-4 py-1.5 font-semibold text-slate-700 shadow-sm transition hover:bg-slate-100"
-              >
-                Done
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Record Website Lead Modal */}
       {showAddModal && (

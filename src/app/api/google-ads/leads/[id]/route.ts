@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import type { RowDataPacket } from 'mysql2/promise';
-import { executeStatement, queryOne } from '@/lib/db';
+import { isValidIsoDate } from '@/lib/dates';
+import { executeStatement, queryOne, queryRows } from '@/lib/db';
+import {
+  ensureLeadRemarksSchema,
+  LEAD_CRM_STATUSES,
+} from '@/lib/google-ads/lead-remarks-schema';
 import { canAccessDealer, requireAuth } from '@/lib/security/auth';
 import {
   ApiError,
@@ -8,19 +13,42 @@ import {
   parsePositiveInt,
   sanitizeText,
 } from '@/lib/security/validation';
-import type { LeadStatus } from '@/types/ads';
+import type { LeadRemarkRow, LeadStatus } from '@/types/ads';
 
-const VALID_LEAD_STATUSES: LeadStatus[] = [
-  'New',
-  'Contacted',
-  'Qualified',
-  'Converted',
-  'Lost',
-];
+async function fetchLeadRemarks(leadId: number): Promise<LeadRemarkRow[]> {
+  // ORDER BY id DESC ensures every newly added update always stacks at the very top above previous remarks
+  const rows = await queryRows<RowDataPacket>(
+    `SELECT id, lead_id, author_name, status_to, is_new_patient, is_scheduled, remark, next_follow_up_date, created_at
+     FROM google_ads_lead_remarks
+     WHERE lead_id = ?
+     ORDER BY id DESC`,
+    [leadId]
+  );
+
+  return rows.map((r) => ({
+    id: Number(r.id),
+    leadId: Number(r.lead_id),
+    authorName: r.author_name ? String(r.author_name) : null,
+    statusTo: String(r.status_to || 'New') as LeadStatus,
+    isNewPatient:
+      r.is_new_patient === 'Yes' || r.is_new_patient === 'No'
+        ? r.is_new_patient
+        : null,
+    isScheduled:
+      r.is_scheduled === 'Yes' || r.is_scheduled === 'No'
+        ? r.is_scheduled
+        : null,
+    remark: String(r.remark || ''),
+    nextFollowUpDate: r.next_follow_up_date
+      ? String(r.next_follow_up_date).slice(0, 10)
+      : null,
+    createdAt: String(r.created_at),
+  }));
+}
 
 /**
  * GET /api/google-ads/leads/[id]
- * Retrieves full lead record details including click attribution & custom form answers.
+ * Retrieves full lead record details plus chronological CRM remark history (`remarks`, newest on top).
  */
 export async function GET(
   _request: NextRequest,
@@ -28,6 +56,7 @@ export async function GET(
 ) {
   try {
     const user = await requireAuth();
+    await ensureLeadRemarksSchema();
     const { id } = await context.params;
     const leadId = parsePositiveInt(id, 'leadId');
 
@@ -71,6 +100,8 @@ export async function GET(
       }
     }
 
+    const remarks = await fetchLeadRemarks(leadId);
+
     return NextResponse.json({
       success: true,
       lead: {
@@ -100,14 +131,30 @@ export async function GET(
           : null,
         landingPage: row.landing_page ? String(row.landing_page) : null,
         leadSource: String(row.lead_source),
-        leadStatus: String(row.lead_status),
+        leadStatus: String(row.lead_status) as LeadStatus,
         consentGranted: Boolean(row.consent_granted),
         adTrackingConsent: Boolean(row.ad_tracking_consent),
         notes: row.notes ? String(row.notes) : null,
+        lastRemark: row.last_remark ? String(row.last_remark) : null,
+        isNewPatient:
+          row.is_new_patient === 'Yes' || row.is_new_patient === 'No'
+            ? row.is_new_patient
+            : null,
+        isScheduled:
+          row.is_scheduled === 'Yes' || row.is_scheduled === 'No'
+            ? row.is_scheduled
+            : null,
+        nextFollowUpDate: row.next_follow_up_date
+          ? String(row.next_follow_up_date).slice(0, 10)
+          : null,
+        remarkUpdatedAt: row.remark_updated_at
+          ? String(row.remark_updated_at)
+          : null,
         customFields,
         submittedAt: String(row.submitted_at),
         createdAt: String(row.created_at),
       },
+      remarks,
     });
   } catch (error) {
     return handleApiError(error);
@@ -116,7 +163,8 @@ export async function GET(
 
 /**
  * PATCH /api/google-ads/leads/[id]
- * Updates lead status (New, Contacted, Qualified, Converted, Lost), vehicle, or notes.
+ * Updates lead status, New Patient (Yes/No), Scheduled (Yes/No), next follow-up date,
+ * and appends a new remark entry into `google_ads_lead_remarks` (stacked newest on top).
  */
 export async function PATCH(
   request: NextRequest,
@@ -126,11 +174,15 @@ export async function PATCH(
     const user = await requireAuth({
       roles: ['super_admin', 'dealer_admin', 'analyst'],
     });
+    await ensureLeadRemarksSchema();
     const { id } = await context.params;
     const leadId = parsePositiveInt(id, 'leadId');
 
     const existing = await queryOne<RowDataPacket>(
-      `SELECT id, dealer_id FROM google_ads_leads WHERE id = ? LIMIT 1`,
+      `SELECT id, dealer_id, lead_status, last_remark, is_new_patient, is_scheduled, next_follow_up_date
+       FROM google_ads_leads
+       WHERE id = ?
+       LIMIT 1`,
       [leadId]
     );
 
@@ -148,6 +200,10 @@ export async function PATCH(
 
     const body = (await request.json()) as {
       leadStatus?: LeadStatus;
+      isNewPatient?: 'Yes' | 'No' | '' | null;
+      isScheduled?: 'Yes' | 'No' | '' | null;
+      remark?: string | null;
+      nextFollowUpDate?: string | null;
       vehicle?: string | null;
       notes?: string | null;
     };
@@ -155,16 +211,71 @@ export async function PATCH(
     const updates: string[] = [];
     const params: unknown[] = [];
 
+    let targetStatus: LeadStatus = String(
+      existing.lead_status || 'New'
+    ) as LeadStatus;
+
     if (body.leadStatus !== undefined) {
-      if (!VALID_LEAD_STATUSES.includes(body.leadStatus)) {
+      if (!LEAD_CRM_STATUSES.includes(body.leadStatus)) {
         throw new ApiError(
           400,
           'VALIDATION_ERROR',
-          `Invalid leadStatus. Allowed values: ${VALID_LEAD_STATUSES.join(', ')}.`
+          `Invalid leadStatus. Allowed values: ${LEAD_CRM_STATUSES.join(', ')}.`
         );
       }
+      targetStatus = body.leadStatus;
       updates.push('lead_status = ?');
       params.push(body.leadStatus);
+    }
+
+    let cleanedNewPatient: 'Yes' | 'No' | null =
+      existing.is_new_patient === 'Yes' || existing.is_new_patient === 'No'
+        ? existing.is_new_patient
+        : null;
+    if (body.isNewPatient !== undefined) {
+      if (
+        body.isNewPatient !== null &&
+        body.isNewPatient !== '' &&
+        body.isNewPatient !== 'Yes' &&
+        body.isNewPatient !== 'No'
+      ) {
+        throw new ApiError(
+          400,
+          'VALIDATION_ERROR',
+          'Invalid isNewPatient: expected "Yes" or "No".'
+        );
+      }
+      cleanedNewPatient =
+        body.isNewPatient === 'Yes' || body.isNewPatient === 'No'
+          ? body.isNewPatient
+          : null;
+      updates.push('is_new_patient = ?');
+      params.push(cleanedNewPatient);
+    }
+
+    let cleanedScheduled: 'Yes' | 'No' | null =
+      existing.is_scheduled === 'Yes' || existing.is_scheduled === 'No'
+        ? existing.is_scheduled
+        : null;
+    if (body.isScheduled !== undefined) {
+      if (
+        body.isScheduled !== null &&
+        body.isScheduled !== '' &&
+        body.isScheduled !== 'Yes' &&
+        body.isScheduled !== 'No'
+      ) {
+        throw new ApiError(
+          400,
+          'VALIDATION_ERROR',
+          'Invalid isScheduled: expected "Yes" or "No".'
+        );
+      }
+      cleanedScheduled =
+        body.isScheduled === 'Yes' || body.isScheduled === 'No'
+          ? body.isScheduled
+          : null;
+      updates.push('is_scheduled = ?');
+      params.push(cleanedScheduled);
     }
 
     if (body.vehicle !== undefined) {
@@ -177,11 +288,79 @@ export async function PATCH(
       params.push(sanitizeText(body.notes, 2000));
     }
 
+    let cleanedFollowUpDate: string | null | undefined = undefined;
+    if (body.nextFollowUpDate !== undefined) {
+      const rawDate = (body.nextFollowUpDate || '').trim();
+      if (!rawDate) {
+        cleanedFollowUpDate = null;
+      } else if (!isValidIsoDate(rawDate)) {
+        throw new ApiError(
+          400,
+          'VALIDATION_ERROR',
+          'Invalid nextFollowUpDate: expected YYYY-MM-DD.'
+        );
+      } else {
+        cleanedFollowUpDate = rawDate;
+      }
+      updates.push('next_follow_up_date = ?');
+      params.push(cleanedFollowUpDate);
+    }
+
+    const cleanedRemark =
+      body.remark !== undefined ? sanitizeText(body.remark, 2000) : undefined;
+    const isRemarkSubmission =
+      body.remark !== undefined ||
+      body.nextFollowUpDate !== undefined ||
+      body.isNewPatient !== undefined ||
+      body.isScheduled !== undefined;
+
+    if (isRemarkSubmission) {
+      const autoSummaryParts: string[] = [];
+      if (cleanedNewPatient) autoSummaryParts.push(`New Patient: ${cleanedNewPatient}`);
+      if (cleanedScheduled) autoSummaryParts.push(`Scheduled: ${cleanedScheduled}`);
+      if (cleanedFollowUpDate) autoSummaryParts.push(`Follow-up: ${cleanedFollowUpDate}`);
+
+      const effectiveRemarkText =
+        cleanedRemark ||
+        (autoSummaryParts.length > 0
+          ? autoSummaryParts.join(' · ')
+          : `Status updated to ${targetStatus}`);
+
+      await executeStatement(
+        `INSERT INTO google_ads_lead_remarks
+          (lead_id, user_id, author_name, status_to, is_new_patient, is_scheduled, remark, next_follow_up_date, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP())`,
+        [
+          leadId,
+          user.id,
+          user.fullName || user.email,
+          targetStatus,
+          cleanedNewPatient,
+          cleanedScheduled,
+          effectiveRemarkText,
+          cleanedFollowUpDate !== undefined
+            ? cleanedFollowUpDate
+            : existing.next_follow_up_date
+              ? String(existing.next_follow_up_date).slice(0, 10)
+              : null,
+        ]
+      );
+
+      updates.push('last_remark = ?');
+      params.push(effectiveRemarkText);
+      updates.push('remark_updated_at = UTC_TIMESTAMP()');
+    } else if (
+      body.leadStatus !== undefined &&
+      body.leadStatus !== String(existing.lead_status)
+    ) {
+      updates.push('remark_updated_at = UTC_TIMESTAMP()');
+    }
+
     if (updates.length === 0) {
       throw new ApiError(
         400,
         'VALIDATION_ERROR',
-        'Provide at least one field to update (leadStatus, vehicle, or notes).'
+        'Provide at least one field to update.'
       );
     }
 
@@ -191,10 +370,46 @@ export async function PATCH(
       params
     );
 
+    const updatedLead = await queryOne<RowDataPacket>(
+      `SELECT id, lead_status, last_remark, is_new_patient, is_scheduled, next_follow_up_date, remark_updated_at
+       FROM google_ads_leads
+       WHERE id = ?
+       LIMIT 1`,
+      [leadId]
+    );
+
+    const remarks = await fetchLeadRemarks(leadId);
+
     return NextResponse.json({
       success: true,
       leadId,
-      message: 'Lead updated successfully.',
+      leadSummary: updatedLead
+        ? {
+            id: Number(updatedLead.id),
+            leadStatus: String(updatedLead.lead_status) as LeadStatus,
+            lastRemark: updatedLead.last_remark
+              ? String(updatedLead.last_remark)
+              : null,
+            isNewPatient:
+              updatedLead.is_new_patient === 'Yes' ||
+              updatedLead.is_new_patient === 'No'
+                ? updatedLead.is_new_patient
+                : null,
+            isScheduled:
+              updatedLead.is_scheduled === 'Yes' ||
+              updatedLead.is_scheduled === 'No'
+                ? updatedLead.is_scheduled
+                : null,
+            nextFollowUpDate: updatedLead.next_follow_up_date
+              ? String(updatedLead.next_follow_up_date).slice(0, 10)
+              : null,
+            remarkUpdatedAt: updatedLead.remark_updated_at
+              ? String(updatedLead.remark_updated_at)
+              : null,
+          }
+        : null,
+      remarks,
+      message: 'Lead remark and status updated successfully.',
     });
   } catch (error) {
     return handleApiError(error);

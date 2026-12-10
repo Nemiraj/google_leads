@@ -46,7 +46,10 @@ export async function ensureDatabaseBootstrapped(): Promise<void> {
         const host = process.env.MYSQL_HOST || '127.0.0.1';
         const port = Number(process.env.MYSQL_PORT || 3306);
         const user = process.env.MYSQL_USER || 'root';
-        const password = process.env.MYSQL_PASSWORD || '';
+        const password = (process.env.MYSQL_PASSWORD || '').replace(
+          /\\\$/g,
+          '$'
+        );
         const database =
           process.env.MYSQL_DATABASE || 'dealership_ads_analytics';
         const useSsl = process.env.MYSQL_SSL === 'true';

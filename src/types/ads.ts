@@ -5,6 +5,7 @@ export type AdPlatform = 'all' | 'google_ads' | 'meta_ads';
 export type DateRangePreset =
   | 'today'
   | 'yesterday'
+  | 'this_week'
   | 'last_7_days'
   | 'last_30_days'
   | 'this_month'
@@ -21,10 +22,31 @@ export type LeadSource = 'google_lead_form' | 'website_form';
 
 export type LeadStatus =
   | 'New'
+  | 'RNR'
+  | 'Follow Up'
+  | 'Interested'
+  | 'Appointment Booked'
   | 'Contacted'
   | 'Qualified'
   | 'Converted'
+  | 'Out of Service'
+  | 'Switched Off'
+  | 'Busy'
+  | 'Not Interested'
+  | 'Wrong Number'
   | 'Lost';
+
+export interface LeadRemarkRow {
+  id: number;
+  leadId: number;
+  authorName: string | null;
+  statusTo: LeadStatus;
+  isNewPatient: 'Yes' | 'No' | null;
+  isScheduled: 'Yes' | 'No' | null;
+  remark: string;
+  nextFollowUpDate: string | null;
+  createdAt: string;
+}
 
 export type SyncType =
   | 'full'
@@ -94,6 +116,16 @@ export interface CurrencyMetricBreakdown {
   conversionValue: number;
 }
 
+export interface LeadStatusOverviewMetrics {
+  newPatientsYes: number;
+  oldPatientsNo: number;
+  patientPending: number;
+  scheduledYes: number;
+  notScheduledNo: number;
+  scheduledPending: number;
+  pendingNotUpdated: number;
+}
+
 export interface DashboardSummaryReport {
   dateRange: {
     preset: DateRangePreset;
@@ -101,6 +133,7 @@ export interface DashboardSummaryReport {
     endDate: string;
     timezone: string;
   };
+  lastSyncedAt: string | null;
   primaryCurrency: string;
   isMultiCurrency: boolean;
   currencyBreakdowns: CurrencyMetricBreakdown[];
@@ -110,6 +143,7 @@ export interface DashboardSummaryReport {
   ctr: number;
   averageCpc: number;
   totalConversions: number;
+  activeCampaignConversions: number;
   conversionRate: number;
   costPerConversion: number;
   conversionValue: number;
@@ -117,6 +151,9 @@ export interface DashboardSummaryReport {
   googleFormLeads: number;
   websiteLeads: number;
   costPerLead: number;
+  qualifiedLeads: number;
+  qualificationPercentage: number;
+  leadStatusOverview: LeadStatusOverviewMetrics;
 }
 
 export interface DailyPerformancePoint {
@@ -221,6 +258,11 @@ export interface GoogleAdsLeadRow {
   consentGranted: boolean;
   adTrackingConsent: boolean;
   notes: string | null;
+  lastRemark?: string | null;
+  isNewPatient?: 'Yes' | 'No' | null;
+  isScheduled?: 'Yes' | 'No' | null;
+  nextFollowUpDate?: string | null;
+  remarkUpdatedAt?: string | null;
   customFields: Record<string, string> | null;
   submittedAt: string;
   createdAt: string;

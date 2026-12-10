@@ -101,7 +101,8 @@ const DARK_TOOLTIP_STYLE: React.CSSProperties = {
 };
 
 export default function CampaignsPage() {
-  const { buildFilterQueryString, refreshVersion } = useDashboard();
+  const { user, buildFilterQueryString, refreshVersion } = useDashboard();
+  const isSuperAdmin = user.role === 'super_admin';
 
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -918,101 +919,103 @@ export default function CampaignsPage() {
                     </div>
                   </div>
 
-                  {/* Daily Spend Studio Area Chart */}
-                  <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
-                    <div className="mb-3 flex items-center justify-between">
-                      <div>
-                        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">
-                          Daily Expenditure Trajectory
-                        </h3>
-                        <p className="text-[11px] text-slate-400">
-                          Selected reporting window ({selectedDetail.dailySeries.length} active days)
-                        </p>
+                  {/* Daily Spend Studio Area Chart (Super Admin Only) */}
+                  {isSuperAdmin && (
+                    <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
+                      <div className="mb-3 flex items-center justify-between">
+                        <div>
+                          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                            Daily Expenditure Trajectory
+                          </h3>
+                          <p className="text-[11px] text-slate-400">
+                            Selected reporting window ({selectedDetail.dailySeries.length} active days)
+                          </p>
+                        </div>
+                        <span className="rounded-lg bg-blue-50 px-2.5 py-1 text-[11px] font-bold text-blue-700 tabular-nums">
+                          {selectedDetail.campaign.currencyCode}
+                        </span>
                       </div>
-                      <span className="rounded-lg bg-blue-50 px-2.5 py-1 text-[11px] font-bold text-blue-700 tabular-nums">
-                        {selectedDetail.campaign.currencyCode}
-                      </span>
-                    </div>
 
-                    <div className="h-60 w-full">
-                      <ResponsiveContainer width="100%" height="100%">
-                        <AreaChart
-                          data={selectedDetail.dailySeries}
-                          margin={{ top: 8, right: 8, left: 0, bottom: 0 }}
-                        >
-                          <defs>
-                            <linearGradient
-                              id="campaignDrawerSpend"
-                              x1="0"
-                              y1="0"
-                              x2="0"
-                              y2="1"
-                            >
-                              <stop
-                                offset="5%"
-                                stopColor="#2563eb"
-                                stopOpacity={0.32}
-                              />
-                              <stop
-                                offset="95%"
-                                stopColor="#2563eb"
-                                stopOpacity={0.0}
-                              />
-                            </linearGradient>
-                          </defs>
-                          <CartesianGrid
-                            vertical={false}
-                            strokeDasharray="3 3"
-                            stroke="#e2e8f0"
-                          />
-                          <XAxis
-                            dataKey="date"
-                            axisLine={false}
-                            tickLine={false}
-                            tick={{ fontSize: 11, fill: '#64748b' }}
-                          />
-                          <YAxis
-                            axisLine={false}
-                            tickLine={false}
-                            width={56}
-                            tick={{ fontSize: 11, fill: '#64748b' }}
-                            tickFormatter={(v) =>
-                              formatCompactNumber(Number(v ?? 0))
-                            }
-                          />
-                          <Tooltip
-                            contentStyle={DARK_TOOLTIP_STYLE}
-                            labelStyle={{
-                              color: '#94a3b8',
-                              fontWeight: 600,
-                              marginBottom: 4,
-                            }}
-                            itemStyle={{ color: '#f8fafc', fontWeight: 700 }}
-                            formatter={(val) =>
-                              formatCurrency(
-                                Number(val ?? 0),
-                                selectedDetail.campaign.currencyCode
-                              )
-                            }
-                          />
-                          <Area
-                            type="monotone"
-                            dataKey="spend"
-                            name="Daily Spend"
-                            stroke="#2563eb"
-                            strokeWidth={2.4}
-                            fill="url(#campaignDrawerSpend)"
-                            activeDot={{
-                              r: 5,
-                              fill: '#2563eb',
-                              stroke: '#ffffff',
-                              strokeWidth: 2,
-                            }}
-                          />
-                        </AreaChart>
-                      </ResponsiveContainer>
+                      <div className="h-60 w-full">
+                        <ResponsiveContainer width="100%" height="100%">
+                          <AreaChart
+                            data={selectedDetail.dailySeries}
+                            margin={{ top: 8, right: 8, left: 0, bottom: 0 }}
+                          >
+                            <defs>
+                              <linearGradient
+                                id="campaignDrawerSpend"
+                                x1="0"
+                                y1="0"
+                                x2="0"
+                                y2="1"
+                              >
+                                <stop
+                                  offset="5%"
+                                  stopColor="#2563eb"
+                                  stopOpacity={0.32}
+                                />
+                                <stop
+                                  offset="95%"
+                                  stopColor="#2563eb"
+                                  stopOpacity={0.0}
+                                />
+                              </linearGradient>
+                            </defs>
+                            <CartesianGrid
+                              vertical={false}
+                              strokeDasharray="3 3"
+                              stroke="#e2e8f0"
+                            />
+                            <XAxis
+                              dataKey="date"
+                              axisLine={false}
+                              tickLine={false}
+                              tick={{ fontSize: 11, fill: '#64748b' }}
+                            />
+                            <YAxis
+                              axisLine={false}
+                              tickLine={false}
+                              width={56}
+                              tick={{ fontSize: 11, fill: '#64748b' }}
+                              tickFormatter={(v) =>
+                                formatCompactNumber(Number(v ?? 0))
+                              }
+                            />
+                            <Tooltip
+                              contentStyle={DARK_TOOLTIP_STYLE}
+                              labelStyle={{
+                                color: '#94a3b8',
+                                fontWeight: 600,
+                                marginBottom: 4,
+                              }}
+                              itemStyle={{ color: '#f8fafc', fontWeight: 700 }}
+                              formatter={(val) =>
+                                formatCurrency(
+                                  Number(val ?? 0),
+                                  selectedDetail.campaign.currencyCode
+                                )
+                              }
+                            />
+                            <Area
+                              type="monotone"
+                              dataKey="spend"
+                              name="Daily Spend"
+                              stroke="#2563eb"
+                              strokeWidth={2.4}
+                              fill="url(#campaignDrawerSpend)"
+                              activeDot={{
+                                r: 5,
+                                fill: '#2563eb',
+                                stroke: '#ffffff',
+                                strokeWidth: 2,
+                              }}
+                            />
+                          </AreaChart>
+                        </ResponsiveContainer>
+                      </div>
                     </div>
-                  </div>
+                  )}
                 </div>
 
                 {/* Drawer Footer */}

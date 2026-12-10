@@ -63,12 +63,12 @@ const NAV_ITEMS = [
 
 const DATE_PRESETS: Array<{ value: DateRangePreset; label: string; shortLabel: string }> = [
   { value: 'today', label: 'Today', shortLabel: 'Today' },
-  { value: 'yesterday', label: 'Yesterday', shortLabel: 'Yest.' },
-  { value: 'last_7_days', label: 'Last 7 Days', shortLabel: '7D' },
-  { value: 'last_30_days', label: 'Last 30 Days', shortLabel: '30D' },
+  { value: 'this_week', label: 'This Week', shortLabel: 'Week' },
   { value: 'this_month', label: 'This Month', shortLabel: 'This Mo' },
   { value: 'last_month', label: 'Last Month', shortLabel: 'Last Mo' },
-  { value: 'custom', label: 'Custom', shortLabel: 'Custom' },
+  { value: 'yesterday', label: 'Yesterday', shortLabel: 'Yest.' },
+  { value: 'last_30_days', label: 'Last 30 Days', shortLabel: '30D' },
+  { value: 'custom', label: 'Custom Range', shortLabel: 'Custom' },
 ];
 
 function getInitials(name: string): string {
@@ -146,7 +146,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
               <div className="truncate text-[11px] font-medium text-slate-400">
                 {singleDealer
                   ? 'Dedicated Account Portal'
-                  : 'Google & Meta Intelligence'}
+                  : 'Google Ads & Leads CRM'}
               </div>
             </div>
           </Link>
