@@ -126,6 +126,8 @@ export async function importGoogleAdsSnapshotAccounts(
       ? normalizeCustomerId(acct.managerCustomerId)
       : null;
 
+    const shouldMarkSyncedNow = options?.logSync !== false;
+
     if (existingAcct) {
       await executeStatement(
         `UPDATE google_ads_accounts
@@ -136,7 +138,7 @@ export async function importGoogleAdsSnapshotAccounts(
              oauth_email = COALESCE(?, oauth_email),
              connection_status = 'connected',
              last_error_message = NULL,
-             last_synced_at = UTC_TIMESTAMP()
+             last_synced_at = ${shouldMarkSyncedNow ? 'UTC_TIMESTAMP()' : 'last_synced_at'}
          WHERE id = ?`,
         [
           cleanMcc,
@@ -152,7 +154,7 @@ export async function importGoogleAdsSnapshotAccounts(
         `INSERT INTO google_ads_accounts
           (dealer_id, customer_id, manager_customer_id, is_manager_account, account_name,
            currency_code, timezone, oauth_email, connection_status, last_synced_at)
-         VALUES (?, ?, ?, 0, ?, ?, ?, ?, 'connected', UTC_TIMESTAMP())
+         VALUES (?, ?, ?, 0, ?, ?, ?, ?, 'connected', ${shouldMarkSyncedNow ? 'UTC_TIMESTAMP()' : 'NULL'})
          ON DUPLICATE KEY UPDATE
            manager_customer_id = VALUES(manager_customer_id),
            account_name = VALUES(account_name),
@@ -161,7 +163,7 @@ export async function importGoogleAdsSnapshotAccounts(
            oauth_email = COALESCE(VALUES(oauth_email), oauth_email),
            connection_status = 'connected',
            last_error_message = NULL,
-           last_synced_at = UTC_TIMESTAMP()`,
+           last_synced_at = ${shouldMarkSyncedNow ? 'UTC_TIMESTAMP()' : 'last_synced_at'}`,
         [
           dealerId,
           cleanCid,

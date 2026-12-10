@@ -145,9 +145,7 @@ export function buildCallViewLeadsGaql(
       call_view.type,
       call_view.call_tracking_display_location,
       campaign.id,
-      campaign.name,
-      ad_group.id,
-      ad_group.name
+      campaign.name
     FROM call_view
     WHERE call_view.start_call_date_time >= '${safeStart}'
       AND call_view.start_call_date_time <= '${safeEnd}'

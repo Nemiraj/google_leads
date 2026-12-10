@@ -6,6 +6,8 @@ import {
 import { requireCronOrAdmin } from '@/lib/security/auth';
 import { handleApiError } from '@/lib/security/validation';
 
+export const maxDuration = 60;
+
 /**
  * POST /api/google-ads/sync/import
  * Accepts automated daily/hourly Google Ads payloads from either:

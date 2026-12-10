@@ -8,7 +8,9 @@ node_modules/
 out/
 build/
 
-# Ignore temporary vercel helper copy only (.env.local & service-account.json are allowed per user preference)
+# NEVER push Google Cloud Service Account JSON keys to GitHub (Google auto-disables leaked keys!)
+service-account*.json
+*-service-account*.json
 .env.vercel.local
 
 # Logs & OS

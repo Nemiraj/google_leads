@@ -198,31 +198,30 @@ export function DashboardProvider({
 
         const data = await res.json();
         if (!res.ok || !data.success) {
-          if (!isSilent) {
-            setSyncNotice({
-              type: 'error',
-              text:
-                data?.error?.message ||
-                'Google Ads synchronization encountered an error.',
-            });
-          }
+          setSyncNotice({
+            type: 'error',
+            text:
+              data?.error?.message ||
+              'Google Ads synchronization encountered an error.',
+          });
           return false;
         }
 
-        if (!isSilent) {
+        if (data.accountsFailed > 0) {
+          setSyncNotice({
+            type: 'error',
+            text: `Google Ads sync failed for ${data.accountsFailed} account(s): ${data.failures?.[0]?.error || 'Check Accounts & Sync logs.'}`,
+          });
+        } else if (!isSilent) {
           if (data.result) {
             setSyncNotice({
               type: 'success',
-              text: `Synced "${data.result.accountName}": ${data.result.campaignsSynced} campaigns, ${data.result.dailyReportsSynced} daily rows, ${data.result.leadsSynced} lead form records.`,
+              text: `Synced "${data.result.accountName}": ${data.result.campaignsSynced} campaigns, ${data.result.dailyReportsSynced} daily rows, ${data.result.leadsSynced} lead records.`,
             });
           } else {
             setSyncNotice({
-              type: data.accountsFailed > 0 ? 'error' : 'success',
-              text: `Synchronized ${data.accountsSynced} account(s)${
-                data.accountsFailed > 0
-                  ? ` (${data.accountsFailed} failed: ${data.failures?.[0]?.error || ''})`
-                  : ' successfully.'
-              }`,
+              type: 'success',
+              text: `Synchronized ${data.accountsSynced} account(s) successfully.`,
             });
           }
         }
@@ -252,9 +251,9 @@ export function DashboardProvider({
       initialUser.role === 'super_admin' || initialUser.role === 'dealer_admin';
 
     const isListStale = (list: GoogleAdsAccountPublic[]) => {
-      const fifteenMinutesAgo = Date.now() - 15 * 60 * 1000;
+      const fiveMinutesAgo = Date.now() - 5 * 60 * 1000;
       return list.some((a) => {
-        if (a.isManagerAccount || a.connectionStatus !== 'connected') {
+        if (a.isManagerAccount || a.connectionStatus === 'disconnected') {
           return false;
         }
         if (!a.lastSyncedAt) return true;
@@ -263,7 +262,7 @@ export function DashboardProvider({
             ? a.lastSyncedAt
             : `${a.lastSyncedAt.replace(' ', 'T')}Z`
         );
-        return Number.isNaN(parsed) || parsed < fifteenMinutesAgo;
+        return Number.isNaN(parsed) || parsed < fiveMinutesAgo;
       });
     };
 

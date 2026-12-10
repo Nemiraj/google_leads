@@ -302,6 +302,24 @@ export async function syncGoogleAdsAccount(
       );
       account.refresh_token_encrypted = encrypted;
     } else {
+      const existingCamp = await queryOne<RowDataPacket>(
+        `SELECT COUNT(*) AS cnt FROM google_ads_campaigns WHERE account_id = ?`,
+        [account.id]
+      );
+      if (Number(existingCamp?.cnt || 0) > 0) {
+        return {
+          accountId: account.id,
+          customerId: account.customer_id,
+          accountName: account.account_name,
+          syncLogId: 0,
+          syncType,
+          status: 'completed',
+          campaignsSynced: Number(existingCamp?.cnt || 0),
+          dailyReportsSynced: 0,
+          leadsSynced: 0,
+          totalRecordsProcessed: 0,
+        };
+      }
       const imported = await syncFromLocalSnapshotIfAvailable({
         customerId: account.customer_id,
         logSync: true,
@@ -674,6 +692,9 @@ export async function syncGoogleAdsAccount(
 
       // 4B. Sync Google Ads Call Reporting Leads (`call_view` GAQL resource)
       try {
+        const callEndDate = options.endDate
+          ? reportEndDate
+          : nowInAcctTz.add(1, 'day').format('YYYY-MM-DD');
         const callRows = await executeGaqlSearchStream<GaqlCallViewRow>({
           customerId: account.customer_id,
           managerCustomerId: effectiveManagerCustomerId,
@@ -681,7 +702,7 @@ export async function syncGoogleAdsAccount(
           accountId: account.id,
           query: buildCallViewLeadsGaql(
             `${reportStartDate} 00:00:00`,
-            `${reportEndDate} 23:59:59`
+            `${callEndDate} 23:59:59`
           ),
         });
 
@@ -887,9 +908,10 @@ export async function syncGoogleAdsAccount(
     );
 
     if (
-      error instanceof GoogleAdsApiError &&
-      error.category !== 'EXPIRED_REFRESH_TOKEN' &&
-      error.category !== 'API_QUOTA_EXCEEDED'
+      !(
+        error instanceof GoogleAdsApiError &&
+        error.category === 'API_QUOTA_EXCEEDED'
+      )
     ) {
       await executeStatement(
         `UPDATE google_ads_accounts

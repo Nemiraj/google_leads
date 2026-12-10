@@ -407,6 +407,18 @@ export async function getValidServiceAccountAccessToken(
 
     return accessToken;
   } catch (error) {
+    const rawMsg = error instanceof Error ? error.message : String(error);
+    if (
+      rawMsg.toLowerCase().includes('invalid_grant') ||
+      rawMsg.toLowerCase().includes('invalid jwt')
+    ) {
+      throw new GoogleAdsApiError({
+        statusCode: 401,
+        category: 'INVALID_OAUTH_CREDENTIALS',
+        message:
+          'Google Cloud rejected the Service Account private key (invalid_grant). Note: Google Cloud automatically disables Service Account keys pushed to GitHub — generate a fresh JSON key in Google Cloud Console -> IAM -> Service Accounts -> ads-sync-bot -> Keys and add it only to Vercel Environment Variables (not GitHub).',
+      });
+    }
     throw classifyOAuthError(error);
   }
 }
