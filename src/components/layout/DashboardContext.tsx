@@ -198,20 +198,24 @@ export function DashboardProvider({
 
         const data = await res.json();
         if (!res.ok || !data.success) {
-          setSyncNotice({
-            type: 'error',
-            text:
-              data?.error?.message ||
-              'Google Ads synchronization encountered an error.',
-          });
+          if (!isSilent) {
+            setSyncNotice({
+              type: 'error',
+              text:
+                data?.error?.message ||
+                'Google Ads synchronization encountered an error.',
+            });
+          }
           return false;
         }
 
         if (data.accountsFailed > 0) {
-          setSyncNotice({
-            type: 'error',
-            text: `Google Ads sync failed for ${data.accountsFailed} account(s): ${data.failures?.[0]?.error || 'Check Accounts & Sync logs.'}`,
-          });
+          if (!isSilent) {
+            setSyncNotice({
+              type: 'error',
+              text: `Google Ads sync failed for ${data.accountsFailed} account(s): ${data.failures?.[0]?.error || 'Check Accounts & Sync logs.'}`,
+            });
+          }
         } else if (!isSilent) {
           if (data.result) {
             setSyncNotice({
@@ -251,7 +255,7 @@ export function DashboardProvider({
       initialUser.role === 'super_admin' || initialUser.role === 'dealer_admin';
 
     const isListStale = (list: GoogleAdsAccountPublic[]) => {
-      const fiveMinutesAgo = Date.now() - 5 * 60 * 1000;
+      const sixtyMinutesAgo = Date.now() - 60 * 60 * 1000;
       return list.some((a) => {
         if (a.isManagerAccount || a.connectionStatus === 'disconnected') {
           return false;
@@ -262,7 +266,7 @@ export function DashboardProvider({
             ? a.lastSyncedAt
             : `${a.lastSyncedAt.replace(' ', 'T')}Z`
         );
-        return Number.isNaN(parsed) || parsed < fiveMinutesAgo;
+        return Number.isNaN(parsed) || parsed < sixtyMinutesAgo;
       });
     };
 
@@ -277,7 +281,7 @@ export function DashboardProvider({
       }
     })();
 
-    // Quiet 15-minute background check matching the server scheduler cadence
+    // Calm 60-minute background check to stay safely inside Google Ads Explorer daily quota
     const interval = setInterval(async () => {
       if (!active || syncingRef.current) return;
       const latest = await fetchMetadata(false);
@@ -287,7 +291,7 @@ export function DashboardProvider({
       } else {
         setRefreshVersion((v) => v + 1);
       }
-    }, 15 * 60 * 1000);
+    }, 60 * 60 * 1000);
 
     return () => {
       active = false;

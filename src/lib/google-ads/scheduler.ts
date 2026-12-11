@@ -4,7 +4,10 @@ import { hasConfiguredServiceAccount } from '@/lib/google-ads/oauth';
 import { syncAllConnectedAccounts } from '@/lib/google-ads/sync';
 import { redactSensitiveText } from '@/lib/security/validation';
 
+const SCHEDULER_VERSION = 2;
+
 interface SchedulerRuntimeState {
+  version: number;
   started: boolean;
   startedAt: string | null;
   campaignSyncIntervalMinutes: number;
@@ -24,23 +27,27 @@ declare global {
 
 function getSchedulerState(): SchedulerRuntimeState {
   const campaignInterval = Math.max(
-    5,
-    Number(process.env.GOOGLE_ADS_SYNC_INTERVAL_MINUTES || 30)
+    30,
+    Number(process.env.GOOGLE_ADS_SYNC_INTERVAL_MINUTES || 60)
   );
   const leadInterval = Math.max(
-    5,
-    Number(process.env.GOOGLE_ADS_LEAD_SYNC_INTERVAL_MINUTES || 15)
+    30,
+    Number(process.env.GOOGLE_ADS_LEAD_SYNC_INTERVAL_MINUTES || 60)
   );
 
-  if (!globalThis.__googleAdsServerScheduler) {
+  const existing = globalThis.__googleAdsServerScheduler;
+  if (!existing || existing.version !== SCHEDULER_VERSION) {
+    if (existing?.campaignTimer) clearInterval(existing.campaignTimer);
+    if (existing?.leadTimer) clearInterval(existing.leadTimer);
     globalThis.__googleAdsServerScheduler = {
+      version: SCHEDULER_VERSION,
       started: false,
       startedAt: null,
       campaignSyncIntervalMinutes: campaignInterval,
       leadSyncIntervalMinutes: leadInterval,
-      lastCampaignRunAt: null,
-      lastLeadRunAt: null,
-      lastStaleCheckAtMs: 0,
+      lastCampaignRunAt: existing?.lastCampaignRunAt ?? null,
+      lastLeadRunAt: existing?.lastLeadRunAt ?? null,
+      lastStaleCheckAtMs: Date.now(),
       isRunningJob: false,
     };
   }
@@ -64,21 +71,31 @@ export function triggerStaleAccountsSyncInBackground(): void {
 
   const state = getSchedulerState();
   const now = Date.now();
-  // Throttle stale checks to at most once every 2 minutes
-  if (state.isRunningJob || now - state.lastStaleCheckAtMs < 120_000) {
+  // Throttle stale checks to at most once every 30 minutes to stay well inside Explorer daily quota
+  if (state.isRunningJob || now - state.lastStaleCheckAtMs < 30 * 60_000) {
     return;
   }
   state.lastStaleCheckAtMs = now;
 
   void (async () => {
     try {
+      // Back off cleanly for 30 minutes if any account recently hit Google Ads API 429 quota
+      const recentQuotaHit = await queryOne<RowDataPacket>(
+        `SELECT id
+         FROM google_ads_sync_logs
+         WHERE sync_status = 'rate_limited'
+           AND started_at > DATE_SUB(UTC_TIMESTAMP(), INTERVAL 30 MINUTE)
+         LIMIT 1`
+      );
+      if (recentQuotaHit) return;
+
       const tokenFilterSql = hasConfiguredServiceAccount()
         ? ''
         : 'AND refresh_token_encrypted IS NOT NULL';
       const staleRow = await queryOne<RowDataPacket>(
         `SELECT id
          FROM google_ads_accounts
-         WHERE connection_status = 'connected'
+         WHERE connection_status IN ('connected', 'error')
            AND is_manager_account = 0
            ${tokenFilterSql}
            AND (
@@ -86,7 +103,7 @@ export function triggerStaleAccountsSyncInBackground(): void {
              OR last_synced_at < DATE_SUB(UTC_TIMESTAMP(), INTERVAL ? MINUTE)
            )
          LIMIT 1`,
-        [state.leadSyncIntervalMinutes]
+        [state.campaignSyncIntervalMinutes]
       );
 
       if (!staleRow || state.isRunningJob) return;
@@ -132,7 +149,17 @@ export function startServerSideGoogleAdsScheduler(): void {
       if (state.isRunningJob) return;
       state.isRunningJob = true;
       try {
+        const recentQuotaHit = await queryOne<RowDataPacket>(
+          `SELECT id
+           FROM google_ads_sync_logs
+           WHERE sync_status = 'rate_limited'
+             AND started_at > DATE_SUB(UTC_TIMESTAMP(), INTERVAL 30 MINUTE)
+           LIMIT 1`
+        );
+        if (recentQuotaHit) return;
+
         state.lastCampaignRunAt = new Date().toISOString();
+        state.lastLeadRunAt = state.lastCampaignRunAt;
         await syncAllConnectedAccounts({
           syncType: 'incremental',
           requireOAuthToken: true,
@@ -151,26 +178,6 @@ export function startServerSideGoogleAdsScheduler(): void {
       }
     };
 
-    const runLeadsSync = async () => {
-      if (state.isRunningJob) return;
-      state.isRunningJob = true;
-      try {
-        state.lastLeadRunAt = new Date().toISOString();
-        await syncAllConnectedAccounts({
-          syncType: 'lead_forms',
-          requireOAuthToken: true,
-        });
-      } catch (err) {
-        const msg =
-          err instanceof Error
-            ? redactSensitiveText(err.message)
-            : 'Lead sync error';
-        console.error('[GoogleAdsScheduler] Scheduled lead sync failed:', msg);
-      } finally {
-        state.isRunningJob = false;
-      }
-    };
-
     state.campaignTimer = setInterval(
       () => {
         void runCampaignAndSpendSync();
@@ -178,18 +185,8 @@ export function startServerSideGoogleAdsScheduler(): void {
       state.campaignSyncIntervalMinutes * 60 * 1000
     );
 
-    state.leadTimer = setInterval(
-      () => {
-        void runLeadsSync();
-      },
-      state.leadSyncIntervalMinutes * 60 * 1000
-    );
-
     if (typeof state.campaignTimer.unref === 'function') {
       state.campaignTimer.unref();
-    }
-    if (typeof state.leadTimer.unref === 'function') {
-      state.leadTimer.unref();
     }
   }
 

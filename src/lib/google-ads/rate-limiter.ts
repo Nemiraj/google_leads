@@ -131,6 +131,7 @@ export async function withGoogleAdsRetry<T>(
       const isRetryable =
         error instanceof GoogleAdsApiError &&
         error.isRetryable &&
+        error.category !== 'API_QUOTA_EXCEEDED' &&
         attempt < maxAttempts;
 
       if (!isRetryable) {

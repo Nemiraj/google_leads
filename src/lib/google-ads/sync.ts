@@ -41,6 +41,7 @@ interface AccountSyncRow extends RowDataPacket {
   timezone: string;
   refresh_token_encrypted: string | null;
   connection_status: string;
+  last_synced_at?: string | null;
 }
 
 interface GaqlCampaignRow {
@@ -364,18 +365,40 @@ export async function syncGoogleAdsAccount(
   let leadsSynced = 0;
   const warnings: string[] = [];
 
-  const effectiveManagerCustomerId =
-    account.manager_customer_id ||
-    (process.env.GOOGLE_ADS_MANAGER_CUSTOMER_ID || '').trim() ||
-    null;
+  const envFallbackManagerId =
+    (process.env.GOOGLE_ADS_MANAGER_CUSTOMER_ID || '').trim() || null;
+  let effectiveManagerCustomerId: string | null =
+    account.manager_customer_id || null;
 
   try {
-    // 1. Refresh authoritative account name, currency_code & timezone from Google Ads
-    const profile = await fetchCustomerProfile({
-      customerId: account.customer_id,
-      managerCustomerId: effectiveManagerCustomerId,
-      refreshTokenEncrypted: account.refresh_token_encrypted,
-    });
+    // 1. Refresh authoritative account name, currency_code & timezone from Google Ads.
+    //    Try direct account access first when manager_customer_id is NULL (supports standalone accounts);
+    //    if permission fails and a fallback MCC ID is configured in env, retry via the MCC.
+    let profile;
+    try {
+      profile = await fetchCustomerProfile({
+        customerId: account.customer_id,
+        managerCustomerId: effectiveManagerCustomerId,
+        refreshTokenEncrypted: account.refresh_token_encrypted,
+      });
+    } catch (firstErr) {
+      if (
+        !effectiveManagerCustomerId &&
+        envFallbackManagerId &&
+        firstErr instanceof GoogleAdsApiError &&
+        (firstErr.category === 'UNAUTHORIZED_ADS_ACCOUNT' ||
+          firstErr.category === 'MISSING_PERMISSIONS')
+      ) {
+        profile = await fetchCustomerProfile({
+          customerId: account.customer_id,
+          managerCustomerId: envFallbackManagerId,
+          refreshTokenEncrypted: account.refresh_token_encrypted,
+        });
+        effectiveManagerCustomerId = envFallbackManagerId;
+      } else {
+        throw firstErr;
+      }
+    }
 
     const accountTimezone = sanitizeTimezone(profile.timezone || account.timezone);
     const nowInAcctTz = dayjs().tz(accountTimezone);
@@ -385,6 +408,7 @@ export async function syncGoogleAdsAccount(
        SET account_name = ?,
            currency_code = ?,
            timezone = ?,
+           manager_customer_id = ?,
            connection_status = 'connected',
            last_error_message = NULL
        WHERE id = ?`,
@@ -392,18 +416,23 @@ export async function syncGoogleAdsAccount(
         profile.accountName,
         profile.currencyCode,
         accountTimezone,
+        effectiveManagerCustomerId,
         account.id,
       ]
     );
 
-    // Determine reporting date window in the account's reporting timezone
+    // Determine reporting date window in the account's reporting timezone.
+    // On an account's very first sync (last_synced_at is NULL), pull a full 30-day window automatically.
+    const isFirstEverSync = !account.last_synced_at;
     const reportEndDate =
       options.endDate || nowInAcctTz.format('YYYY-MM-DD');
     const reportStartDate =
       options.startDate ||
       (syncType === 'historical' || syncType === 'full'
         ? nowInAcctTz.subtract(89, 'day').format('YYYY-MM-DD')
-        : nowInAcctTz.subtract(6, 'day').format('YYYY-MM-DD'));
+        : isFirstEverSync
+          ? nowInAcctTz.subtract(29, 'day').format('YYYY-MM-DD')
+          : nowInAcctTz.subtract(6, 'day').format('YYYY-MM-DD'));
 
     const apiVersion = getGoogleAdsApiVersion();
 
@@ -571,11 +600,16 @@ export async function syncGoogleAdsAccount(
     }
 
     // 4. Sync Google Ads Lead Form Submissions (clamped to Google Ads' 60-day retention window)
+    //    Skip automatically on Read-Only Service Accounts (no OAuth token) to avoid burning 1 quota op/account
+    //    on guaranteed permission denials; `call_view` leads below still sync cleanly.
+    const isReadOnlyServiceAccountOnly =
+      !account.refresh_token_encrypted && hasConfiguredServiceAccount();
     if (
-      syncType === 'full' ||
-      syncType === 'incremental' ||
-      syncType === 'historical' ||
-      syncType === 'lead_forms'
+      !isReadOnlyServiceAccountOnly &&
+      (syncType === 'full' ||
+        syncType === 'incremental' ||
+        syncType === 'historical' ||
+        syncType === 'lead_forms')
     ) {
       try {
         const earliestAllowedLeadDate = nowInAcctTz
@@ -965,9 +999,12 @@ export async function syncAllConnectedAccounts(options?: {
   const failures: Array<{ accountId: number; accountName: string; error: string }> =
     [];
 
-  // Process up to 3 accounts concurrently for fast (~4s) refreshes while respecting DB pool & API rate limits
+  // Process up to 3 accounts concurrently; stop remaining batches immediately if daily quota (429) is exhausted
   const concurrency = 3;
+  let hitQuotaExhausted = false;
+
   for (let i = 0; i < accounts.length; i += concurrency) {
+    if (hitQuotaExhausted) break;
     const batch = accounts.slice(i, i + concurrency);
     await Promise.all(
       batch.map(async (acct) => {
@@ -980,6 +1017,12 @@ export async function syncAllConnectedAccounts(options?: {
           });
           results.push(res);
         } catch (err) {
+          if (
+            err instanceof GoogleAdsApiError &&
+            err.category === 'API_QUOTA_EXCEEDED'
+          ) {
+            hitQuotaExhausted = true;
+          }
           failures.push({
             accountId: Number(acct.id),
             accountName: String(acct.account_name),

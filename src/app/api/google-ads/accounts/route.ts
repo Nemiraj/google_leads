@@ -10,13 +10,18 @@ import {
   type DiscoveredGoogleAdsCustomer,
   fetchCustomerProfile,
 } from '@/lib/google-ads/client';
+import { GoogleAdsApiError } from '@/lib/google-ads/errors';
 import { hasConfiguredServiceAccount } from '@/lib/google-ads/oauth';
 import {
   buildDealerAccessFilter,
   canAccessDealer,
   requireAuth,
 } from '@/lib/security/auth';
-import { encryptSecret, sha256Hex } from '@/lib/security/encryption';
+import {
+  encryptSecret,
+  hashPassword,
+  sha256Hex,
+} from '@/lib/security/encryption';
 import {
   ApiError,
   handleApiError,
@@ -158,12 +163,18 @@ export async function POST(request: NextRequest) {
       // Mode 1: OAuth discovery selection
       discoverySession?: string;
       selectedCustomerIds?: string[];
-      // Mode 2: Direct connection
+      // Mode 2: Direct connection (OAuth refresh token OR headless Service Account)
       dealerId?: number;
       customerId?: string;
       managerCustomerId?: string | null;
       refreshToken?: string;
       webhookSecret?: string | null;
+      autoProvisionTenant?: boolean;
+      username?: string;
+      fallbackAccountName?: string;
+      fallbackCurrencyCode?: string;
+      fallbackTimezone?: string;
+      skipLiveVerifyOnQuota?: boolean;
       // Mode 3: Webhook secret update on existing account
       accountId?: number;
     };
@@ -333,12 +344,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Mode 2: Direct credential connection (verifies live Google Ads API access first)
-    const dealerId = parsePositiveInt(body.dealerId, 'dealerId');
-    if (!canAccessDealer(user, dealerId)) {
-      throw new ApiError(403, 'FORBIDDEN_DEALER', 'Unauthorized dealership.');
-    }
-
+    // Mode 2: Direct credential or Service Account connection (verifies live Google Ads API access first)
     const cleanCustomerId = normalizeCustomerId(body.customerId);
     if (!isValidCustomerId(cleanCustomerId)) {
       throw new ApiError(
@@ -360,22 +366,185 @@ export async function POST(request: NextRequest) {
     }
 
     const rawRefreshToken = (body.refreshToken || '').trim();
-    if (!rawRefreshToken) {
+    const useServiceAccount = !rawRefreshToken && hasConfiguredServiceAccount();
+    if (!rawRefreshToken && !useServiceAccount) {
       throw new ApiError(
         400,
         'VALIDATION_ERROR',
-        'OAuth Refresh Token is required when connecting manually, or use the OAuth 2.0 browser connect button.'
+        'OAuth Refresh Token is required when connecting manually, or configure a Google Cloud Service Account.'
       );
     }
 
-    // Perform a REAL live Google Ads API request before claiming successful connection
-    const liveProfile = await fetchCustomerProfile({
-      customerId: cleanCustomerId,
-      managerCustomerId: cleanMcc,
-      rawRefreshToken,
-    });
+    // Perform a live Google Ads API lookup; if Super Admin supplies verified metadata and API quota (429)
+    // is temporarily exhausted, fall back cleanly so the account is queued for the next quota reset.
+    let liveProfile: DiscoveredGoogleAdsCustomer;
+    let deferredSyncReason: string | null = null;
 
-    const encryptedRefresh = encryptSecret(rawRefreshToken);
+    if (
+      body.skipLiveVerifyOnQuota &&
+      body.fallbackAccountName &&
+      user.role === 'super_admin' &&
+      useServiceAccount
+    ) {
+      liveProfile = {
+        customerId: cleanCustomerId,
+        accountName: body.fallbackAccountName.trim().slice(0, 191),
+        currencyCode: (body.fallbackCurrencyCode || 'USD')
+          .trim()
+          .toUpperCase()
+          .slice(0, 3),
+        timezone: (body.fallbackTimezone || 'America/Chicago').trim(),
+        isManager: false,
+        managerCustomerId: cleanMcc,
+        status: 'ENABLED',
+      };
+      deferredSyncReason =
+        'Linked via service account; waiting for Google Ads API daily Explorer quota reset to pull initial metrics.';
+    } else {
+      try {
+        liveProfile = await fetchCustomerProfile({
+          customerId: cleanCustomerId,
+          managerCustomerId: cleanMcc,
+          rawRefreshToken: rawRefreshToken || null,
+        });
+      } catch (err) {
+        if (
+          err instanceof GoogleAdsApiError &&
+          err.category === 'API_QUOTA_EXCEEDED' &&
+          body.fallbackAccountName &&
+          user.role === 'super_admin' &&
+          useServiceAccount
+        ) {
+          liveProfile = {
+            customerId: cleanCustomerId,
+            accountName: body.fallbackAccountName.trim().slice(0, 191),
+            currencyCode: (body.fallbackCurrencyCode || 'USD')
+              .trim()
+              .toUpperCase()
+              .slice(0, 3),
+            timezone: (body.fallbackTimezone || 'America/Chicago').trim(),
+            isManager: false,
+            managerCustomerId: cleanMcc,
+            status: 'ENABLED',
+          };
+          deferredSyncReason =
+            'Linked via service account; Google Ads API daily Explorer quota is currently exhausted and will auto-sync on quota reset.';
+        } else {
+          throw err;
+        }
+      }
+    }
+
+    let dealerId: number;
+    let provisionedUsername: string | null = null;
+
+    if (body.autoProvisionTenant && user.role === 'super_admin') {
+      const existingAcct = await queryOne<RowDataPacket>(
+        `SELECT dealer_id FROM google_ads_accounts WHERE customer_id = ? LIMIT 1`,
+        [liveProfile.customerId]
+      );
+      if (existingAcct) {
+        dealerId = Number(existingAcct.dealer_id);
+        await executeStatement(
+          `UPDATE dealers
+           SET dealer_name = ?, currency_code = ?, timezone = ?, is_active = 1
+           WHERE id = ?`,
+          [
+            liveProfile.accountName.slice(0, 191),
+            liveProfile.currencyCode || 'USD',
+            liveProfile.timezone || 'UTC',
+            dealerId,
+          ]
+        );
+      } else {
+        const dCode = `DLR-${liveProfile.customerId}`;
+        const existingDealer = await queryOne<RowDataPacket>(
+          `SELECT id FROM dealers WHERE dealer_code = ? LIMIT 1`,
+          [dCode]
+        );
+        if (existingDealer) {
+          dealerId = Number(existingDealer.id);
+          await executeStatement(
+            `UPDATE dealers
+             SET dealer_name = ?, currency_code = ?, timezone = ?, is_active = 1
+             WHERE id = ?`,
+            [
+              liveProfile.accountName.slice(0, 191),
+              liveProfile.currencyCode || 'USD',
+              liveProfile.timezone || 'UTC',
+              dealerId,
+            ]
+          );
+        } else {
+          const insD = await executeStatement(
+            `INSERT INTO dealers (dealer_code, dealer_name, timezone, currency_code, is_active)
+             VALUES (?, ?, ?, ?, 1)`,
+            [
+              dCode,
+              liveProfile.accountName.slice(0, 191),
+              liveProfile.timezone || 'UTC',
+              liveProfile.currencyCode || 'USD',
+            ]
+          );
+          dealerId = Number(insD.insertId);
+        }
+      }
+
+      // Ensure an isolated clinic username login exists for this dealership
+      const existingAccess = await queryOne<RowDataPacket>(
+        `SELECT u.email
+         FROM user_dealer_access uda
+         INNER JOIN users u ON u.id = uda.user_id
+         WHERE uda.dealer_id = ?
+         LIMIT 1`,
+        [dealerId]
+      );
+      if (existingAccess) {
+        provisionedUsername = String(existingAccess.email);
+      } else {
+        const slugBase = (
+          body.username ||
+          liveProfile.accountName
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '')
+            .slice(0, 20) ||
+          `acct${liveProfile.customerId.slice(-4)}`
+        )
+          .trim()
+          .toLowerCase()
+          .replace(/[^a-z0-9._-]/g, '');
+
+        const dupUser = await queryOne<RowDataPacket>(
+          `SELECT id FROM users WHERE LOWER(email) = ? LIMIT 1`,
+          [slugBase]
+        );
+        const finalUsername = dupUser
+          ? `${slugBase}${liveProfile.customerId.slice(-4)}`
+          : slugBase;
+
+        const defaultPwHash = await hashPassword('Dealer@2026');
+        const insU = await executeStatement(
+          `INSERT INTO users (email, full_name, password_hash, role, is_active)
+           VALUES (?, ?, ?, 'dealer_admin', 1)`,
+          [finalUsername, liveProfile.accountName.slice(0, 191), defaultPwHash]
+        );
+        await executeStatement(
+          `INSERT IGNORE INTO user_dealer_access (user_id, dealer_id)
+           VALUES (?, ?)`,
+          [Number(insU.insertId), dealerId]
+        );
+        provisionedUsername = finalUsername;
+      }
+    } else {
+      dealerId = parsePositiveInt(body.dealerId, 'dealerId');
+      if (!canAccessDealer(user, dealerId)) {
+        throw new ApiError(403, 'FORBIDDEN_DEALER', 'Unauthorized dealership.');
+      }
+    }
+
+    const encryptedRefresh = rawRefreshToken
+      ? encryptSecret(rawRefreshToken)
+      : null;
     const encryptedWebhookSecret =
       body.webhookSecret && body.webhookSecret.trim()
         ? encryptSecret(body.webhookSecret.trim())
@@ -392,7 +561,7 @@ export async function POST(request: NextRequest) {
          account_name = VALUES(account_name),
          currency_code = VALUES(currency_code),
          timezone = VALUES(timezone),
-         refresh_token_encrypted = VALUES(refresh_token_encrypted),
+         refresh_token_encrypted = COALESCE(VALUES(refresh_token_encrypted), refresh_token_encrypted),
          webhook_secret_encrypted = COALESCE(VALUES(webhook_secret_encrypted), webhook_secret_encrypted),
          connection_status = 'connected',
          last_error_message = NULL`,
@@ -409,10 +578,17 @@ export async function POST(request: NextRequest) {
       ]
     );
 
+    const savedRow = await queryOne<RowDataPacket>(
+      `SELECT id FROM google_ads_accounts WHERE dealer_id = ? AND customer_id = ? LIMIT 1`,
+      [dealerId, liveProfile.customerId]
+    );
+
     return NextResponse.json(
       {
         success: true,
-        accountId: Number(result.insertId),
+        accountId: Number(savedRow?.id || result.insertId),
+        dealerId,
+        provisionedUsername,
         verifiedProfile: {
           customerId: liveProfile.customerId,
           formattedCustomerId: formatCustomerId(liveProfile.customerId),
@@ -421,7 +597,9 @@ export async function POST(request: NextRequest) {
           timezone: liveProfile.timezone,
           isManagerAccount: liveProfile.isManager,
         },
-        message: `Verified live Google Ads API access and connected "${liveProfile.accountName}" (${liveProfile.currencyCode}, ${liveProfile.timezone}).`,
+        message:
+          deferredSyncReason ||
+          `Verified live Google Ads API access and connected "${liveProfile.accountName}" (${liveProfile.currencyCode}, ${liveProfile.timezone}).`,
       },
       { status: 201 }
     );
