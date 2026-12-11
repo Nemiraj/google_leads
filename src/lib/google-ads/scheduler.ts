@@ -39,7 +39,7 @@ function getSchedulerState(): SchedulerRuntimeState {
   if (!existing || existing.version !== SCHEDULER_VERSION) {
     if (existing?.campaignTimer) clearInterval(existing.campaignTimer);
     if (existing?.leadTimer) clearInterval(existing.leadTimer);
-    globalThis.__googleAdsServerScheduler = {
+    const nextState: SchedulerRuntimeState = {
       version: SCHEDULER_VERSION,
       started: false,
       startedAt: null,
@@ -50,8 +50,10 @@ function getSchedulerState(): SchedulerRuntimeState {
       lastStaleCheckAtMs: Date.now(),
       isRunningJob: false,
     };
+    globalThis.__googleAdsServerScheduler = nextState;
+    return nextState;
   }
-  return globalThis.__googleAdsServerScheduler;
+  return existing;
 }
 
 /**
