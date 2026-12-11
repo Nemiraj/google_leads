@@ -942,11 +942,20 @@ export async function syncGoogleAdsAccount(
     );
 
     if (
-      !(
-        error instanceof GoogleAdsApiError &&
-        error.category === 'API_QUOTA_EXCEEDED'
-      )
+      error instanceof GoogleAdsApiError &&
+      error.category === 'API_QUOTA_EXCEEDED'
     ) {
+      // Clear any stale permission/transient error once Google confirms auth passed and only quota is cooling down
+      if (account.connection_status === 'error') {
+        await executeStatement(
+          `UPDATE google_ads_accounts
+           SET connection_status = 'connected',
+               last_error_message = NULL
+           WHERE id = ?`,
+          [account.id]
+        );
+      }
+    } else {
       await executeStatement(
         `UPDATE google_ads_accounts
          SET connection_status = 'error',

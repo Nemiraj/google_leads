@@ -156,7 +156,10 @@ export function classifyGoogleAdsHttpError(
 ): GoogleAdsApiError {
   let parsed: GoogleAdsRestErrorPayload = {};
   try {
-    parsed = JSON.parse(rawBody) as GoogleAdsRestErrorPayload;
+    const rawParsed = JSON.parse(rawBody) as
+      | GoogleAdsRestErrorPayload
+      | GoogleAdsRestErrorPayload[];
+    parsed = Array.isArray(rawParsed) ? (rawParsed[0] || {}) : rawParsed;
   } catch {
     // Non-JSON response body
   }
