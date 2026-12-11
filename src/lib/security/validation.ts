@@ -73,8 +73,40 @@ export function handleApiError(error: unknown): NextResponse {
     );
   }
 
-  // Surface MySQL / database connectivity issues clearly so configuration problems are obvious
+  if (error instanceof SyntaxError) {
+    return NextResponse.json(
+      {
+        success: false,
+        error: {
+          code: 'INVALID_JSON',
+          message: 'Invalid JSON request body. Check your JSON syntax.',
+        },
+      },
+      { status: 400 }
+    );
+  }
+
+  // Surface MySQL / database connectivity & quota issues clearly so configuration problems are obvious
   const errCode = (error as { code?: string })?.code || '';
+  if (
+    errCode === 'ER_USER_LIMIT_REACHED' ||
+    errCode === 'ER_CON_COUNT_ERROR' ||
+    safeMsg.includes('max_connections_per_hour') ||
+    safeMsg.includes('max_user_connections')
+  ) {
+    return NextResponse.json(
+      {
+        success: false,
+        error: {
+          code: 'DATABASE_CONNECTION_LIMIT',
+          message:
+            'Hostinger MySQL reached its hourly connection limit (500 connections/hour on u348285241_proj9). Wait a few minutes for the rolling hour to reset, pause duplicate Vercel deployments/local dev polling, or assign a dedicated MySQL user.',
+        },
+      },
+      { status: 503 }
+    );
+  }
+
   if (
     errCode === 'ECONNREFUSED' ||
     safeMsg.includes('ECONNREFUSED')

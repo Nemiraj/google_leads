@@ -136,13 +136,13 @@ export default function DashboardOverviewPage() {
     void fetchDashboardData(false);
   }, [fetchDashboardData, refreshVersion]);
 
-  // Automatic 60-second silent data refresh so latest team lead remarks & sync metrics stay live
+  // Calm 5-minute silent data refresh so latest team lead remarks stay fresh without burning MySQL connections
   useEffect(() => {
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
         void fetchDashboardData(false);
       }
-    }, 60_000);
+    }, 5 * 60_000);
     return () => window.clearInterval(timer);
   }, [fetchDashboardData]);
 

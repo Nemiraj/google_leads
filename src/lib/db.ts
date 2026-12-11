@@ -34,13 +34,13 @@ function buildPoolConfig(): mysql.PoolOptions {
   const database = process.env.MYSQL_DATABASE || 'dealership_ads_analytics';
   const isServerless = Boolean(process.env.VERCEL);
   const requestedLimit = Number(
-    process.env.MYSQL_CONNECTION_LIMIT || (isServerless ? 2 : 10)
+    process.env.MYSQL_CONNECTION_LIMIT || (isServerless ? 1 : 3)
   );
-  // Cap per-Lambda pool size to 3 on Vercel so shared MySQL hosts (e.g. Hostinger) never hit max_user_connections
-  const connectionLimit = Math.max(
-    1,
-    Math.min(isServerless ? 3 : 50, requestedLimit || 3)
-  );
+  // Keep 1 persistent connection per Vercel Lambda (and <=3 locally) with a 5-min idle timeout
+  // so shared MySQL hosts (e.g. Hostinger's 500 max_connections_per_hour limit) reuse connections instead of reopening them.
+  const connectionLimit = isServerless
+    ? 1
+    : Math.max(1, Math.min(5, requestedLimit || 3));
   const useSsl = process.env.MYSQL_SSL === 'true';
   const sslConfig = useSsl
     ? {
@@ -58,8 +58,8 @@ function buildPoolConfig(): mysql.PoolOptions {
     database,
     waitForConnections: true,
     connectionLimit,
-    maxIdle: isServerless ? 1 : connectionLimit,
-    idleTimeout: isServerless ? 10000 : 60000,
+    maxIdle: connectionLimit,
+    idleTimeout: 300_000,
     connectTimeout: 15000,
     queueLimit: 0,
     enableKeepAlive: true,

@@ -10,13 +10,11 @@ This folder includes a ready-to-import Postman Collection covering all **18 fron
 
 1. Open **Postman** and click **Import** (top-left).
 2. Select **`postman/google-leads-portal.postman_collection.json`**.
-3. Click the imported collection **`Google Ads & Leads CRM Portal — Frontend APIs`** -> open the **Variables** tab and set:
-   - **`baseUrl`**:
-     - Local Dev: `http://localhost:3000` *(make sure `npm run dev` is running)*
-     - Live Vercel Production: `https://google-leads-rxsi.vercel.app`
+3. Click the imported collection **`Google Ads & Leads CRM Portal — Frontend APIs`** -> open the **Variables** tab and verify:
+   - **`baseUrl`**: `https://google-leads-rxsi.vercel.app` *(pre-configured for live Vercel)*
    - **`username`**:
      - Super Admin: `ipopidental`
-     - Or any clinic username: `mainstreet`, `caredental`, `parkrow`, `brightwhite`, `bryan`, `bliss`
+     - Or any clinic username: `mainstreet`, `caredental`, `parkrow`, `brightwhite`, `bryan`, `bliss`, `deluxekilgore`, `deluxenacogdoches`, `ipopiprepaid`, `sweetsmiles`, `primedental`, `brownfield02`, `compassiondental`, `brownfielddental`, `lamesadental`, `seminoledental`, `lamborghiniblr`, `ableautotransport`
    - **`password`**: Enter the password for that username, then click **Save** (`Ctrl+S`).
 
 ---

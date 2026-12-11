@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import mysql, { type RowDataPacket } from 'mysql2/promise';
+import { queryRows } from '@/lib/db';
 import { ensureServerEnvLoaded } from '@/lib/env';
 import { startServerSideGoogleAdsScheduler } from '@/lib/google-ads/scheduler';
 import { syncFromLocalSnapshotIfAvailable } from '@/lib/google-ads/snapshot-importer';
@@ -63,6 +64,42 @@ export async function ensureDatabaseBootstrapped(): Promise<void> {
 
         if (!/^[a-zA-Z0-9_-]+$/.test(database)) {
           throw new Error(`Invalid MYSQL_DATABASE name: ${database}`);
+        }
+
+        // Fast-path readiness check reusing the shared singleton pool (ZERO extra unpooled connections
+        // on Vercel cold starts — prevents exhausting Hostinger's 500 max_connections_per_hour limit).
+        try {
+          const readyRows = await queryRows<RowDataPacket>(
+            `SELECT
+               (SELECT COUNT(*) FROM users WHERE role = 'super_admin') AS admin_cnt,
+               (SELECT COUNT(*) FROM users WHERE role = 'dealer_admin') AS dealer_user_cnt,
+               (SELECT COUNT(*) FROM google_ads_accounts WHERE is_manager_account = 0) AS acct_cnt,
+               (SELECT COUNT(*) FROM google_ads_leads) AS lead_cnt`
+          );
+          const r = readyRows?.[0];
+          if (
+            r &&
+            Number(r.admin_cnt) >= 1 &&
+            Number(r.dealer_user_cnt) >= 6 &&
+            Number(r.acct_cnt) >= 6 &&
+            Number(r.lead_cnt) >= 65
+          ) {
+            globalThis.__adsDbBootstrapKey = expectedKey;
+            return;
+          }
+        } catch (poolErr: unknown) {
+          const poolErrCode = (poolErr as { code?: string })?.code || '';
+          // Re-throw fatal connectivity / quota errors immediately instead of opening a second connection
+          if (
+            poolErrCode === 'ER_USER_LIMIT_REACHED' ||
+            poolErrCode === 'ER_CON_COUNT_ERROR' ||
+            poolErrCode === 'ER_ACCESS_DENIED_ERROR' ||
+            poolErrCode === 'ECONNREFUSED' ||
+            poolErrCode === 'ETIMEDOUT'
+          ) {
+            throw poolErr;
+          }
+          // Otherwise tables or DB do not exist yet; proceed with full schema migration below
         }
 
         let dbConn: mysql.Connection;
