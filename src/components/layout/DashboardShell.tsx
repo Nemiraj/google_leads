@@ -18,8 +18,8 @@ import {
   IconMenu,
   IconRefresh,
   IconShieldUsers,
-  IconSparkles,
 } from '@/components/ui/Icons';
+import { IpopiLogo } from '@/components/ui/IpopiLogo';
 
 const NAV_ITEMS = [
   {
@@ -112,25 +112,17 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
     <div className="flex h-full flex-col justify-between bg-[#0B1120] text-slate-300">
       <div>
         {/* Brand Header */}
-        <div className="flex items-center justify-between border-b border-white/[0.07] px-5 py-5">
+        <div className="flex items-center justify-between gap-2 border-b border-white/[0.07] bg-[#0B1120] px-5 py-4">
           <Link
             href="/dashboard"
             onClick={() => setMobileOpen(false)}
-            className="flex items-center gap-3 min-w-0"
+            className="flex flex-1 items-center justify-center"
+            aria-label="ipopi Google Ads Leads home"
           >
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 text-white shadow-glow-blue">
-              <IconSparkles className="h-5 w-5" />
-            </div>
-            <div className="min-w-0">
-              <div className="truncate text-sm font-extrabold tracking-tight text-white">
-                {singleDealer ? singleDealer.dealerName : 'AdPulse Cloud'}
-              </div>
-              <div className="truncate text-[11px] font-medium text-slate-400">
-                {singleDealer
-                  ? 'Dedicated Account Portal'
-                  : 'Google Ads & Leads CRM'}
-              </div>
-            </div>
+            <IpopiLogo
+              variant="dark"
+              className="h-11 w-auto max-w-full object-contain"
+            />
           </Link>
 
           <button

@@ -9,6 +9,7 @@ import {
   IconLock,
   IconUser,
 } from '@/components/ui/Icons';
+import { IpopiLogo } from '@/components/ui/IpopiLogo';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -61,6 +62,12 @@ export default function LoginPage() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-12">
       <div className="w-full max-w-sm rounded-2xl border border-slate-200/90 bg-white p-8 shadow-card animate-fade-in">
+        <div className="mb-5 flex justify-center">
+          <IpopiLogo
+            variant="light"
+            className="h-14 w-auto max-w-[260px] object-contain"
+          />
+        </div>
         <h1 className="mb-6 text-center text-2xl font-extrabold tracking-tight text-slate-900">
           Sign In
         </h1>
