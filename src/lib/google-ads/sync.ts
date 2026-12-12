@@ -599,19 +599,19 @@ export async function syncGoogleAdsAccount(
       });
     }
 
-    // 4. Sync Google Ads Lead Form Submissions (clamped to Google Ads' 60-day retention window)
-    //    Skip automatically on Read-Only Service Accounts (no OAuth token) to avoid burning 1 quota op/account
-    //    on guaranteed permission denials; `call_view` leads below still sync cleanly.
+    // 4. Sync Google Ads Leads:
+    //    4A: Lead Form Submissions (clamped to 60-day retention; skipped on Read-Only Service Accounts)
+    //    4B: Call Reporting Leads (`call_view` — ALWAYS synced on both Service Accounts & OAuth accounts)
     const isReadOnlyServiceAccountOnly =
       !account.refresh_token_encrypted && hasConfiguredServiceAccount();
     if (
-      !isReadOnlyServiceAccountOnly &&
-      (syncType === 'full' ||
-        syncType === 'incremental' ||
-        syncType === 'historical' ||
-        syncType === 'lead_forms')
+      syncType === 'full' ||
+      syncType === 'incremental' ||
+      syncType === 'historical' ||
+      syncType === 'lead_forms'
     ) {
-      try {
+      if (!isReadOnlyServiceAccountOnly) {
+        try {
         const earliestAllowedLeadDate = nowInAcctTz
           .subtract(58, 'day')
           .format('YYYY-MM-DD');
@@ -721,6 +721,7 @@ export async function syncGoogleAdsAccount(
           }
         } else {
           throw leadErr;
+        }
         }
       }
 
