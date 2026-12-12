@@ -10,7 +10,7 @@ export function IpopiLogo({
   className = 'h-12 w-auto object-contain',
 }: IpopiLogoProps) {
   const src =
-    variant === 'dark' ? '/ipopi-logo-dark.png' : '/ipopi-logo.png';
+    variant === 'dark' ? '/ipopi-logo-dark.png?v=2' : '/ipopi-logo.png?v=2';
 
   return (
     <img
