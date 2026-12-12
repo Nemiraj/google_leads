@@ -5,10 +5,25 @@
     "description": "Complete Postman Collection for all 18 Next.js Frontend API routes (25 HTTP endpoints) powering the Google Ads & Leads CRM Portal on Vercel.\n\nHOW TO RUN:\n1. Collection variable `baseUrl` is pre-set to `https://google-leads-rxsi.vercel.app`. Set `username` (e.g. ipopidental or mainstreet) and `password`.\n2. Run '1. Authentication -> 1.2 Sign In (POST /api/auth/login)' FIRST. Postman automatically stores the HttpOnly `ads_analytics_session` cookie for all subsequent requests.\n3. Run any endpoint in folders 2–7. List endpoints automatically populate `dealerId`, `accountId`, `campaignDbId`, `leadId`, and `userId` collection variables.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{authToken}}",
+        "type": "string"
+      }
+    ]
+  },
   "variable": [
     {
       "key": "baseUrl",
       "value": "https://google-leads-rxsi.vercel.app",
+      "type": "string"
+    },
+    {
+      "key": "authToken",
+      "value": "",
       "type": "string"
     },
     {
@@ -77,10 +92,12 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Login succeeded (HTTP 200)', function () {",
+                  "pm.test('Login succeeded and returned Bearer token', function () {",
                   "  pm.response.to.have.status(200);",
                   "  const json = pm.response.json();",
                   "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.token).to.be.a('string').and.not.empty;",
+                  "  pm.collectionVariables.set('authToken', json.token);",
                   "});"
                 ]
               }

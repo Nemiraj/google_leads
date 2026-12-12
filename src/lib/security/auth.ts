@@ -1,4 +1,4 @@
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import type { NextRequest } from 'next/server';
 import type { RowDataPacket } from 'mysql2/promise';
 import { ensureDatabaseBootstrapped } from '@/lib/bootstrap';
@@ -98,9 +98,26 @@ export async function createUserSession(options: {
   return { rawToken, expiresAt };
 }
 
-export async function revokeCurrentSession(): Promise<void> {
+async function extractRequestAuthToken(): Promise<string | null> {
+  try {
+    const headerStore = await headers();
+    const authHeader = (headerStore.get('authorization') || '').trim();
+    if (/^Bearer\s+/i.test(authHeader)) {
+      const bearer = authHeader.replace(/^Bearer\s+/i, '').trim();
+      if (bearer) return bearer;
+    }
+    const altHeader = (headerStore.get('x-auth-token') || '').trim();
+    if (altHeader) return altHeader;
+  } catch {
+    // Ignore header access errors outside request context
+  }
+
   const cookieStore = await cookies();
-  const rawToken = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+  return cookieStore.get(SESSION_COOKIE_NAME)?.value || null;
+}
+
+export async function revokeCurrentSession(): Promise<void> {
+  const rawToken = await extractRequestAuthToken();
   if (rawToken) {
     const tokenHash = sha256Hex(rawToken);
     await executeStatement(
@@ -116,8 +133,7 @@ export async function getCurrentUser(): Promise<AuthenticatedUser | null> {
     await ensureDatabaseBootstrapped();
     await ensureUsernameLoginsMigrated();
 
-    const cookieStore = await cookies();
-    const rawToken = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+    const rawToken = await extractRequestAuthToken();
     if (!rawToken) {
       return null;
     }
@@ -252,12 +268,12 @@ export async function requireCronOrAdmin(
   const authHeader = request.headers.get('authorization') || '';
   const cronSecret = (process.env.CRON_SECRET || '').trim();
 
-  if (authHeader.startsWith('Bearer ') && cronSecret.length >= 16) {
-    const providedToken = authHeader.slice('Bearer '.length).trim();
+  if (/^Bearer\s+/i.test(authHeader) && cronSecret.length >= 16) {
+    const providedToken = authHeader.replace(/^Bearer\s+/i, '').trim();
     if (timingSafeCompare(providedToken, cronSecret)) {
       return { actor: 'cron' };
     }
-    throw new ApiError(401, 'INVALID_CRON_SECRET', 'Invalid cron authorization secret.');
+    // Otherwise fall through so standard user login Bearer tokens work seamlessly via requireAuth()
   }
 
   const user = await requireAuth({ roles: ['super_admin', 'dealer_admin'] });

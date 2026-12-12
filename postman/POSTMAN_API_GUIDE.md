@@ -19,14 +19,30 @@ This folder includes a ready-to-import Postman Collection covering all **18 fron
 
 ---
 
-## 2. How Authentication Works in Postman (Important)
+## 2. How Authentication Works in Postman (Bearer Token + Session Cookie)
 
-All frontend APIs use an encrypted `HttpOnly` session cookie named **`ads_analytics_session`**.
+Every login (`POST /api/auth/login`) returns a **Bearer auth token** (`token`) in the JSON response (valid for 7 days) **and** sets the `ads_analytics_session` `HttpOnly` cookie:
+
+```json
+{
+  "success": true,
+  "token": "<64-char-auth-token>",
+  "tokenType": "Bearer",
+  "expiresAt": "2026-12-19T05:35:00.000Z",
+  "user": {
+    "id": 1,
+    "username": "ipopidental",
+    "email": "ipopidental",
+    "fullName": "Ipopi Platform Admin",
+    "role": "super_admin",
+    "dealerIds": []
+  }
+}
+```
 
 1. Run **`1. Authentication -> 1.2 Sign In (Run This First)`** (`POST {{baseUrl}}/api/auth/login`).
-2. Postman automatically saves the `ads_analytics_session` cookie in its Cookie Jar for `{{baseUrl}}`.
-3. Every request you run afterward (`Reports`, `Campaigns`, `Leads`, `Sync`, `Users`) will automatically authenticate using that session cookie.
-   - If you switch `username` (for example, from `ipopidental` to `mainstreet` to test single-clinic data isolation), simply click **Send** on **`1.2 Sign In`** again.
+2. Postman's built-in Test script automatically saves `token` into `{{authToken}}` and attaches `Authorization: Bearer {{authToken}}` to every request in Folders **1–7** (you can also pass `Authorization: Bearer <token>` or `X-Auth-Token: <token>` from any mobile/web client).
+3. If you switch `username` (for example, from `ipopidental` to `mainstreet`), simply click **Send** on **`1.2 Sign In`** again to update `{{authToken}}`.
 
 ---
 

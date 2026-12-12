@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import type { RowDataPacket } from 'mysql2/promise';
 import { ensureDatabaseBootstrapped } from '@/lib/bootstrap';
-import { queryOne } from '@/lib/db';
+import { queryOne, queryRows } from '@/lib/db';
 import {
   createUserSession,
   ensureUsernameLoginsMigrated,
@@ -89,13 +89,30 @@ export async function POST(request: NextRequest) {
       userAgent: request.headers.get('user-agent'),
     });
 
+    let dealerIds: number[] = [];
+    if (user.role !== 'super_admin') {
+      const accessRows = await queryRows<RowDataPacket>(
+        `SELECT uda.dealer_id
+         FROM user_dealer_access uda
+         INNER JOIN dealers d ON d.id = uda.dealer_id
+         WHERE uda.user_id = ? AND d.is_active = 1`,
+        [Number(user.id)]
+      );
+      dealerIds = accessRows.map((r) => Number(r.dealer_id));
+    }
+
     const response = NextResponse.json({
       success: true,
+      token: rawToken,
+      tokenType: 'Bearer',
+      expiresAt: expiresAt.toISOString(),
       user: {
         id: Number(user.id),
+        username: user.email,
         email: user.email,
         fullName: user.full_name,
         role: user.role,
+        dealerIds,
       },
     });
 
