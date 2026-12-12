@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import { useDashboard } from '@/components/layout/DashboardContext';
 import {
@@ -9,6 +10,8 @@ import {
   IconCheckCircle,
   IconClock,
   IconClose,
+  IconEye,
+  IconEyeOff,
   IconLock,
   IconPlus,
   IconShieldUsers,
@@ -73,10 +76,29 @@ export default function DealershipAccessPage() {
   const [emailInput, setEmailInput] = useState('');
   const [nameInput, setNameInput] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [roleInput, setRoleInput] = useState<UserRole>('dealer_admin');
   const [selectedDealerIds, setSelectedDealerIds] = useState<number[]>([]);
   const [activeInput, setActiveInput] = useState(true);
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!modalOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setModalOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [modalOpen]);
 
   useEffect(() => {
     if (user.role !== 'super_admin') {
@@ -108,6 +130,7 @@ export default function DealershipAccessPage() {
     setEmailInput('');
     setNameInput('');
     setPasswordInput('');
+    setShowPassword(false);
     setRoleInput('dealer_admin');
     setSelectedDealerIds(dealers[0] ? [dealers[0].id] : []);
     setActiveInput(true);
@@ -119,6 +142,7 @@ export default function DealershipAccessPage() {
     setEmailInput(target.email);
     setNameInput(target.fullName);
     setPasswordInput('');
+    setShowPassword(false);
     setRoleInput(target.role);
     setSelectedDealerIds(target.dealerIds);
     setActiveInput(target.isActive);
@@ -523,166 +547,200 @@ export default function DealershipAccessPage() {
         </div>
       </div>
 
-      {/* Create / Edit Dealership Login Modal */}
-      {modalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm animate-fade-in"
-          onClick={() => setModalOpen(false)}
-        >
+      {/* Create / Edit Dealership Login Popup (Portal to document.body, no blur) */}
+      {modalOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
           <div
-            className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-200/80 bg-white p-6 text-xs shadow-2xl animate-scale-in"
-            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="access-modal-title"
+            className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/45 p-4"
+            onClick={() => setModalOpen(false)}
           >
-            <div className="mb-4 flex items-start justify-between gap-4 border-b border-slate-100 pb-4">
-              <div>
-                <h2 className="text-base font-extrabold text-slate-900">
-                  {editingUser
-                    ? `Configure Access — ${editingUser.email}`
-                    : 'Create Dealership Portal Login'}
-                </h2>
-                <p className="mt-0.5 text-slate-500">
-                  Assign role permissions and strict dealership data boundaries.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setModalOpen(false)}
-                className="rounded-xl border border-slate-200 p-1.5 text-slate-500 hover:bg-slate-100"
-              >
-                <IconClose className="h-4 w-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveUser} className="space-y-4">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <form
+              onSubmit={handleSaveUser}
+              onClick={(e) => e.stopPropagation()}
+              className="flex max-h-[88vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white text-xs shadow-2xl"
+            >
+              {/* Fixed Popup Header */}
+              <div className="flex shrink-0 items-start justify-between gap-4 border-b border-slate-200 px-6 py-4">
                 <div>
-                  <label className="mb-1 block font-semibold text-slate-700">
-                    Display Name *
-                  </label>
-                  <input
-                    required
-                    value={nameInput}
-                    onChange={(e) => setNameInput(e.target.value)}
-                    placeholder="Main Street Dental"
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2.5 text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/15"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block font-semibold text-slate-700">
-                    Login Username *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    autoComplete="off"
-                    autoCapitalize="none"
-                    spellCheck={false}
-                    value={emailInput}
-                    onChange={(e) => setEmailInput(e.target.value)}
-                    placeholder="mainstreet"
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2.5 font-mono text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/15"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1 block font-semibold text-slate-700">
-                    {editingUser
-                      ? 'New Password (optional)'
-                      : 'Password (min 6 chars) *'}
-                  </label>
-                  <input
-                    type="password"
-                    required={!editingUser}
-                    value={passwordInput}
-                    onChange={(e) => setPasswordInput(e.target.value)}
-                    placeholder={
-                      editingUser ? 'Leave blank to keep current' : '••••••••'
-                    }
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2.5 text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/15"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block font-semibold text-slate-700">
-                    Access Role *
-                  </label>
-                  <select
-                    value={roleInput}
-                    onChange={(e) => setRoleInput(e.target.value as UserRole)}
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2.5 font-medium text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/15"
+                  <h2
+                    id="access-modal-title"
+                    className="text-base font-extrabold text-slate-900"
                   >
-                    {(Object.keys(ROLE_LABELS) as UserRole[]).map((r) => (
-                      <option key={r} value={r}>
-                        {ROLE_LABELS[r]}
-                      </option>
-                    ))}
-                  </select>
+                    {editingUser
+                      ? `Edit Login & Password — ${editingUser.email}`
+                      : 'Create Dealership Portal Login'}
+                  </h2>
+                  <p className="mt-0.5 text-slate-500">
+                    Update username, password, role permissions, and dealership access scope.
+                  </p>
                 </div>
-              </div>
-
-              {roleInput !== 'super_admin' && (
-                <div>
-                  <div className="mb-1.5 flex items-center justify-between">
-                    <label className="font-semibold text-slate-700">
-                      Allowed Dealership / Clinic Scope *
-                    </label>
-                    <span className="text-[11px] font-semibold text-blue-600">
-                      {selectedDealerIds.length} selected
-                    </span>
-                  </div>
-                  <div className="max-h-56 space-y-1.5 overflow-y-auto rounded-2xl border border-slate-200 bg-slate-50/50 p-2.5">
-                    {dealers.map((d) => {
-                      const checked = selectedDealerIds.includes(d.id);
-                      return (
-                        <label
-                          key={d.id}
-                          className={`flex cursor-pointer items-center justify-between rounded-xl border px-3 py-2 transition ${
-                            checked
-                              ? 'border-blue-300 bg-white shadow-sm'
-                              : 'border-transparent hover:bg-white/80'
-                          }`}
-                        >
-                          <div className="flex items-center gap-2.5">
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              onChange={() => toggleDealerSelection(d.id)}
-                              className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                            />
-                            <span className="font-semibold text-slate-900">
-                              {d.dealerName}
-                            </span>
-                          </div>
-                          <span className="text-[11px] text-slate-400">
-                            {d.currencyCode} • {d.timezone}
-                          </span>
-                        </label>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              {editingUser && editingUser.id !== user.id && (
-                <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3">
-                  <input
-                    type="checkbox"
-                    checked={activeInput}
-                    onChange={(e) => setActiveInput(e.target.checked)}
-                    className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                  />
-                  <span className="font-semibold text-slate-800">
-                    Login Active (uncheck to suspend portal access immediately)
-                  </span>
-                </label>
-              )}
-
-              <div className="flex justify-end gap-2.5 border-t border-slate-100 pt-4">
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
-                  className="rounded-xl border border-slate-200 bg-white px-4 py-2 font-semibold text-slate-700 hover:bg-slate-50"
+                  aria-label="Close popup"
+                  className="rounded-xl border border-slate-200 p-1.5 text-slate-500 transition hover:bg-slate-100 hover:text-slate-700"
+                >
+                  <IconClose className="h-4 w-4" />
+                </button>
+              </div>
+
+              {/* Scrollable Form Content */}
+              <div className="flex-1 space-y-4 overflow-y-auto px-6 py-5">
+                <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1.5 block font-semibold text-slate-700">
+                      Display Name *
+                    </label>
+                    <input
+                      required
+                      value={nameInput}
+                      onChange={(e) => setNameInput(e.target.value)}
+                      placeholder="Main Street Dental"
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2.5 text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/15"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1.5 block font-semibold text-slate-700">
+                      Login Username *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      autoComplete="off"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      value={emailInput}
+                      onChange={(e) => setEmailInput(e.target.value)}
+                      placeholder="mainstreet"
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2.5 font-mono text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/15"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1.5 block font-semibold text-slate-700">
+                      {editingUser
+                        ? 'New Password (optional)'
+                        : 'Password (min 6 chars) *'}
+                    </label>
+                    <div className="relative">
+                      <input
+                        type={showPassword ? 'text' : 'password'}
+                        required={!editingUser}
+                        minLength={passwordInput.length > 0 ? 6 : undefined}
+                        autoComplete="new-password"
+                        value={passwordInput}
+                        onChange={(e) => setPasswordInput(e.target.value)}
+                        placeholder={
+                          editingUser
+                            ? 'Leave blank to keep current'
+                            : 'Enter password'
+                        }
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2.5 pl-3 pr-10 text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/15"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((prev) => !prev)}
+                        aria-label={
+                          showPassword ? 'Hide password' : 'Show password'
+                        }
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1 text-slate-400 transition hover:text-slate-700"
+                      >
+                        {showPassword ? (
+                          <IconEyeOff className="h-4 w-4" />
+                        ) : (
+                          <IconEye className="h-4 w-4" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="mb-1.5 block font-semibold text-slate-700">
+                      Access Role *
+                    </label>
+                    <select
+                      value={roleInput}
+                      onChange={(e) => setRoleInput(e.target.value as UserRole)}
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2.5 font-medium text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/15"
+                    >
+                      {(Object.keys(ROLE_LABELS) as UserRole[]).map((r) => (
+                        <option key={r} value={r}>
+                          {ROLE_LABELS[r]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {roleInput !== 'super_admin' && (
+                  <div>
+                    <div className="mb-1.5 flex items-center justify-between">
+                      <label className="font-semibold text-slate-700">
+                        Allowed Dealership / Clinic Scope *
+                      </label>
+                      <span className="text-[11px] font-semibold text-blue-600">
+                        {selectedDealerIds.length} selected
+                      </span>
+                    </div>
+                    <div className="max-h-48 space-y-1.5 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50/60 p-2">
+                      {dealers.map((d) => {
+                        const checked = selectedDealerIds.includes(d.id);
+                        return (
+                          <label
+                            key={d.id}
+                            className={`flex cursor-pointer items-center justify-between rounded-lg border px-3 py-2 transition ${
+                              checked
+                                ? 'border-blue-300 bg-white shadow-sm'
+                                : 'border-transparent hover:bg-white/90'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2.5">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => toggleDealerSelection(d.id)}
+                                className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                              />
+                              <span className="font-semibold text-slate-900">
+                                {d.dealerName}
+                              </span>
+                            </div>
+                            <span className="text-[11px] text-slate-400">
+                              {d.currencyCode} • {d.timezone}
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {editingUser && editingUser.id !== user.id && (
+                  <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3">
+                    <input
+                      type="checkbox"
+                      checked={activeInput}
+                      onChange={(e) => setActiveInput(e.target.checked)}
+                      className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                    />
+                    <span className="font-semibold text-slate-800">
+                      Login Active (uncheck to suspend portal access immediately)
+                    </span>
+                  </label>
+                )}
+              </div>
+
+              {/* Fixed Popup Footer (Always Visible) */}
+              <div className="flex shrink-0 items-center justify-end gap-2.5 border-t border-slate-200 bg-slate-50 px-6 py-3.5">
+                <button
+                  type="button"
+                  onClick={() => setModalOpen(false)}
+                  className="rounded-xl border border-slate-200 bg-white px-4 py-2 font-semibold text-slate-700 transition hover:bg-slate-100"
                 >
                   Cancel
                 </button>
@@ -699,9 +757,9 @@ export default function DealershipAccessPage() {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
     </div>
   );
 }
